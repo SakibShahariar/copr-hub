@@ -445,12 +445,10 @@ fn show_package_dependency_impact(
     action_button: &gtk::Button,
 ) {
     action_button.set_sensitive(false);
-    let window = adw::Window::builder()
-        .transient_for(parent)
-        .modal(true)
+    let dialog = adw::Dialog::builder()
         .title(format!("Dependency impact: {package_name}"))
-        .default_width(560)
-        .default_height(620)
+        .content_width(560)
+        .content_height(620)
         .build();
     let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
     content.set_margin_top(20);
@@ -514,8 +512,10 @@ fn show_package_dependency_impact(
     let close = gtk::Button::with_label("Close");
     close.set_halign(gtk::Align::End);
     close.connect_clicked({
-        let window = window.clone();
-        move |_| window.close()
+        let dialog = dialog.clone();
+        move |_| {
+            dialog.close();
+        }
     });
     content.append(&close);
 
@@ -524,15 +524,14 @@ fn show_package_dependency_impact(
         .vscrollbar_policy(gtk::PolicyType::Automatic)
         .child(&content)
         .build();
-    window.set_content(Some(&scroll));
-    window.connect_close_request({
+    dialog.set_child(Some(&scroll));
+    dialog.connect_closed({
         let action_button = action_button.clone();
         move |_| {
             action_button.set_sensitive(true);
-            gtk::glib::Propagation::Proceed
         }
     });
-    window.present();
+    dialog.present(Some(parent));
 
     let package_name = package_name.to_string();
     gtk::glib::MainContext::default().spawn_local(async move {

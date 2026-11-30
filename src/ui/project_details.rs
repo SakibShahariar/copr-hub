@@ -47,19 +47,18 @@ fn update_release_notes_link(link: &gtk::LinkButton, release: &upstream::Upstrea
 }
 
 pub(super) fn show_project_details(parent: &adw::ApplicationWindow, project: &copr::CoprProject) {
-    let window = adw::Window::builder()
-        .transient_for(parent)
-        .modal(true)
+    let dialog = adw::Dialog::builder()
         .title(project.name.as_str())
-        .default_width(760)
-        .default_height(760)
+        .content_width(760)
+        .content_height(760)
         .build();
     let scroll_position = Rc::new(RefCell::new(0.0));
-    populate_project_details(&window, parent, project, scroll_position, 0.0);
+    populate_project_details(&dialog, parent, project, scroll_position, 0.0);
+    dialog.present(Some(parent));
 }
 
 fn populate_project_details(
-    window: &adw::Window,
+    dialog: &adw::Dialog,
     parent: &adw::ApplicationWindow,
     project: &copr::CoprProject,
     scroll_position: Rc<RefCell<f64>>,
@@ -246,14 +245,14 @@ fn populate_project_details(
     refresh.connect_clicked({
         let parent = parent.clone();
         let project = project.clone();
-        let window = window.downgrade();
+        let dialog = dialog.downgrade();
         let scroll_position = scroll_position.clone();
         move |_| {
-            if let Some(window) = window.upgrade() {
+            if let Some(dialog) = dialog.upgrade() {
                 let position = *scroll_position.borrow();
-                window.set_content(None::<&gtk::Widget>);
+                dialog.set_child(None::<&gtk::Widget>);
                 populate_project_details(
-                    &window,
+                    &dialog,
                     &parent,
                     &project,
                     scroll_position.clone(),
@@ -426,8 +425,7 @@ fn populate_project_details(
         let adjustment = adjustment.clone();
         move |_| adjustment.set_value(initial_scroll_position)
     });
-    window.set_content(Some(&scroll));
-    window.present();
+    dialog.set_child(Some(&scroll));
 
     let history_project_data = project.clone();
     if let Some(snapshot) = snapshots::load(project) {
@@ -547,7 +545,7 @@ fn populate_project_details(
         if let Some(monitor) = snapshot.monitor.clone() {
             *monitor_state.borrow_mut() = Some(Ok(monitor.clone()));
             render_project_monitor(
-                window,
+                dialog,
                 &packages,
                 (&status, &compatibility_status),
                 &intelligence,
@@ -591,7 +589,7 @@ fn populate_project_details(
 
     let owner = project.owner.clone();
     let name = project.name.clone();
-    let parent = window.clone();
+    let parent = dialog.clone();
     {
         let monitor_state = monitor_state.clone();
         let release_state = release_state.clone();
@@ -1009,7 +1007,7 @@ fn update_fedora_compatibility_status(label: &gtk::Label, monitor: &copr::Projec
 }
 
 fn render_project_monitor(
-    parent: &adw::Window,
+    parent: &adw::Dialog,
     list: &gtk::ListBox,
     status: (&gtk::Label, &gtk::Label),
     intelligence: &gtk::Label,
@@ -1317,16 +1315,14 @@ fn render_build_target_matrix(matrix: &gtk::Grid, packages: &[copr::MonitoredPac
 }
 
 fn show_build_targets(
-    parent: &adw::Window,
+    parent: &adw::Dialog,
     package_name: &str,
     targets: &[(String, String, Option<String>)],
 ) {
-    let dialog = adw::Window::builder()
-        .transient_for(parent)
-        .modal(true)
+    let dialog = adw::Dialog::builder()
         .title(format!("{package_name} build targets"))
-        .default_width(520)
-        .default_height(480)
+        .content_width(520)
+        .content_height(480)
         .build();
 
     let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
@@ -1376,16 +1372,18 @@ fn show_build_targets(
     close.set_halign(gtk::Align::End);
     close.connect_clicked({
         let dialog = dialog.clone();
-        move |_| dialog.close()
+        move |_| {
+            dialog.close();
+        }
     });
     content.append(&close);
 
-    dialog.set_content(Some(&content));
-    dialog.present();
+    dialog.set_child(Some(&content));
+    dialog.present(Some(parent));
 }
 
 pub(super) fn confirm_package_operation<F: Fn() + Clone + 'static>(
-    parent: &impl IsA<gtk::Window>,
+    parent: &impl IsA<gtk::Widget>,
     package_name: String,
     install: bool,
     feedback: gtk::Label,
@@ -1467,7 +1465,8 @@ pub(super) fn confirm_package_operation<F: Fn() + Clone + 'static>(
             }
         },
     );
-    dialog.present(Some(parent.upcast_ref()));}
+    dialog.present(Some(parent));
+}
 
 #[cfg(test)]
 mod release_notes_tests {

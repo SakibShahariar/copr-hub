@@ -414,12 +414,10 @@ fn show_compare_picker(parent: &adw::ApplicationWindow) {
         return;
     }
 
-    let window = adw::Window::builder()
-        .transient_for(parent)
-        .modal(true)
+    let dialog = adw::Dialog::builder()
         .title("Choose projects to compare")
-        .default_width(620)
-        .default_height(560)
+        .content_width(620)
+        .content_height(560)
         .build();
 
     let content = gtk::Box::new(gtk::Orientation::Vertical, 16);
@@ -474,17 +472,18 @@ fn show_compare_picker(parent: &adw::ApplicationWindow) {
     actions.append(&cancel);
     actions.append(&compare);
     content.append(&actions);
-    window.set_content(Some(&content));
 
     cancel.connect_clicked({
-        let window = window.clone();
-        move |_| window.close()
+        let dialog = dialog.clone();
+        move |_| {
+            dialog.close();
+        }
     });
 
     let choices = std::rc::Rc::new(choices);
     compare.connect_clicked({
         let parent = parent.clone();
-        let window = window.clone();
+        let dialog = dialog.clone();
         let feedback = feedback.clone();
         let choices = choices.clone();
         move |_| {
@@ -499,12 +498,13 @@ fn show_compare_picker(parent: &adw::ApplicationWindow) {
                 );
                 return;
             }
-            window.close();
+            dialog.close();
             show_project_comparison(&parent, selected);
         }
     });
 
-    window.present();
+    dialog.set_child(Some(&content));
+    dialog.present(Some(parent));
 }
 
 fn comparison_cell(text: &str, heading: bool) -> gtk::Label {
@@ -524,12 +524,10 @@ fn comparison_cell(text: &str, heading: bool) -> gtk::Label {
 }
 
 fn show_project_comparison(parent: &adw::ApplicationWindow, projects: Vec<copr::CoprProject>) {
-    let window = adw::Window::builder()
-        .transient_for(parent)
-        .modal(true)
+    let dialog = adw::Dialog::builder()
         .title("COPR project comparison")
-        .default_width(900)
-        .default_height(520)
+        .content_width(900)
+        .content_height(520)
         .build();
 
     let content = gtk::Box::new(gtk::Orientation::Vertical, 16);
@@ -665,13 +663,15 @@ fn show_project_comparison(parent: &adw::ApplicationWindow, projects: Vec<copr::
     let close = gtk::Button::with_label("Close");
     close.set_halign(gtk::Align::End);
     close.connect_clicked({
-        let window = window.clone();
-        move |_| window.close()
+        let dialog = dialog.clone();
+        move |_| {
+            dialog.close();
+        }
     });
     content.append(&close);
 
-    window.set_content(Some(&content));
-    window.present();
+    dialog.set_child(Some(&content));
+    dialog.present(Some(parent));
 }
 
 fn refresh_saved_projects(
