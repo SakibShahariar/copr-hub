@@ -46,20 +46,17 @@ fn update_release_notes_link(link: &gtk::LinkButton, release: &upstream::Upstrea
     }
 }
 
-pub(super) fn show_project_details(parent: &adw::ApplicationWindow, project: &copr::CoprProject) {
-    let dialog = adw::Dialog::builder()
+pub(super) fn show_project_details(navigation: &adw::NavigationView, project: &copr::CoprProject) {
+    let page = adw::NavigationPage::builder()
         .title(project.name.as_str())
-        .content_width(760)
-        .content_height(760)
         .build();
     let scroll_position = Rc::new(RefCell::new(0.0));
-    populate_project_details(&dialog, parent, project, scroll_position, 0.0);
-    dialog.present(Some(parent));
+    populate_project_details(&page, project, scroll_position, 0.0);
+    navigation.push(&page);
 }
 
 fn populate_project_details(
-    dialog: &adw::Dialog,
-    parent: &adw::ApplicationWindow,
+    page: &adw::NavigationPage,
     project: &copr::CoprProject,
     scroll_position: Rc<RefCell<f64>>,
     initial_scroll_position: f64,
@@ -243,21 +240,14 @@ fn populate_project_details(
     refresh.add_css_class("flat");
     refresh.set_valign(gtk::Align::Center);
     refresh.connect_clicked({
-        let parent = parent.clone();
         let project = project.clone();
-        let dialog = dialog.downgrade();
+        let page = page.downgrade();
         let scroll_position = scroll_position.clone();
         move |_| {
-            if let Some(dialog) = dialog.upgrade() {
+            if let Some(page) = page.upgrade() {
                 let position = *scroll_position.borrow();
-                dialog.set_child(None::<&gtk::Widget>);
-                populate_project_details(
-                    &dialog,
-                    &parent,
-                    &project,
-                    scroll_position.clone(),
-                    position,
-                );
+                page.set_child(None::<&gtk::Widget>);
+                populate_project_details(&page, &project, scroll_position.clone(), position);
             }
         }
     });
@@ -408,7 +398,7 @@ fn populate_project_details(
     content.append(&timeline);
 
     let clamp = adw::Clamp::builder()
-        .maximum_size(760)
+        .maximum_size(1000)
         .child(&content)
         .build();
     let scroll = gtk::ScrolledWindow::builder()
@@ -425,7 +415,12 @@ fn populate_project_details(
         let adjustment = adjustment.clone();
         move |_| adjustment.set_value(initial_scroll_position)
     });
-    dialog.set_child(Some(&scroll));
+    let header = adw::HeaderBar::new();
+    header.set_show_back_button(true);
+    let toolbar = adw::ToolbarView::new();
+    toolbar.add_top_bar(&header);
+    toolbar.set_content(Some(&scroll));
+    page.set_child(Some(&toolbar));
 
     let history_project_data = project.clone();
     if let Some(snapshot) = snapshots::load(project) {
@@ -545,7 +540,7 @@ fn populate_project_details(
         if let Some(monitor) = snapshot.monitor.clone() {
             *monitor_state.borrow_mut() = Some(Ok(monitor.clone()));
             render_project_monitor(
-                dialog,
+                page,
                 &packages,
                 (&status, &compatibility_status),
                 &intelligence,
@@ -589,7 +584,7 @@ fn populate_project_details(
 
     let owner = project.owner.clone();
     let name = project.name.clone();
-    let parent = dialog.clone();
+    let parent = page.clone();
     {
         let monitor_state = monitor_state.clone();
         let release_state = release_state.clone();
@@ -1008,7 +1003,7 @@ fn update_fedora_compatibility_status(label: &gtk::Label, monitor: &copr::Projec
 }
 
 fn render_project_monitor(
-    parent: &adw::Dialog,
+    parent: &adw::NavigationPage,
     list: &gtk::ListBox,
     status: (&gtk::Label, &gtk::Label),
     intelligence: &gtk::Label,
@@ -1317,7 +1312,7 @@ fn render_build_target_matrix(matrix: &gtk::Grid, packages: &[copr::MonitoredPac
 }
 
 fn show_build_targets(
-    parent: &adw::Dialog,
+    parent: &adw::NavigationPage,
     package_name: &str,
     targets: &[(String, String, Option<String>)],
 ) {

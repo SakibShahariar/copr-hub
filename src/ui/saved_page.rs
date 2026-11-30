@@ -5,6 +5,7 @@ pub(super) fn build_saved_page(
     parent: &adw::ApplicationWindow,
     stack: &adw::ViewStack,
     app: &adw::Application,
+    navigation: &adw::NavigationView,
 ) -> gtk::Widget {
     let content = gtk::Box::new(gtk::Orientation::Vertical, 24);
     content.set_margin_top(24);
@@ -273,6 +274,7 @@ pub(super) fn build_saved_page(
         }
     });
     import.connect_clicked({
+        let navigation = navigation.clone();
         let status = status.clone();
         let parent = parent.clone();
         let list = list.clone();
@@ -288,6 +290,7 @@ pub(super) fn build_saved_page(
                 Some("Cancel"),
             );
             dialog.connect_response({
+                let navigation = navigation.clone();
                 let status = status.clone();
                 let parent = parent.clone();
                 let list = list.clone();
@@ -325,6 +328,7 @@ pub(super) fn build_saved_page(
                                     confirmation.connect_response(
                                         Some("import"),
                                         {
+                                            let navigation = navigation.clone();
                                             let status = status.clone();
                                             let parent = parent.clone();
                                             let list = list.clone();
@@ -334,6 +338,7 @@ pub(super) fn build_saved_page(
                                             move |confirmation, _response| {
                                                 confirmation.close();
                                                 feedback.set_text("Importing saved projects…");
+                                                let navigation = navigation.clone();
                                                 let status = status.clone();
                                                 let parent = parent.clone();
                                                 let list = list.clone();
@@ -348,7 +353,13 @@ pub(super) fn build_saved_page(
                                                     import_button.set_sensitive(true);
                                                     match result {
                                                         Ok(Ok(added)) => {
-                                                            refresh_saved_projects(&parent, &status, &list, &feedback);
+                                                            refresh_saved_projects(
+                                                                &parent,
+                                                                &navigation,
+                                                                &status,
+                                                                &list,
+                                                                &feedback,
+                                                            );
                                                             feedback.set_text(&format!(
                                                                 "Imported {added} new project(s); existing saved projects were preserved."
                                                             ));
@@ -390,14 +401,16 @@ pub(super) fn build_saved_page(
         move |_| show_compare_picker(&parent)
     });
     refresh.connect_clicked({
+        let navigation = navigation.clone();
         let status = status.clone();
         let parent = parent.clone();
         let list = list.clone();
         let feedback = feedback.clone();
-        move |_| refresh_saved_projects(&parent, &status, &list, &feedback)
+        move |_| refresh_saved_projects(&parent, &navigation, &status, &list, &feedback)
     });
-    refresh_saved_projects(parent, &status, &list, &feedback);
+    refresh_saved_projects(parent, navigation, &status, &list, &feedback);
     stack.connect_visible_child_name_notify({
+        let navigation = navigation.clone();
         let status = status.clone();
         let parent = parent.clone();
         let list = list.clone();
@@ -405,7 +418,7 @@ pub(super) fn build_saved_page(
         let stack = stack.clone();
         move |_| {
             if stack.visible_child_name().as_deref() == Some("saved") {
-                refresh_saved_projects(&parent, &status, &list, &feedback);
+                refresh_saved_projects(&parent, &navigation, &status, &list, &feedback);
             }
         }
     });
@@ -710,6 +723,7 @@ fn show_project_comparison(parent: &adw::ApplicationWindow, projects: Vec<copr::
 
 fn refresh_saved_projects(
     parent: &adw::ApplicationWindow,
+    navigation: &adw::NavigationView,
     status: &adw::StatusPage,
     list: &gtk::ListBox,
     feedback: &gtk::Label,
@@ -751,9 +765,9 @@ fn refresh_saved_projects(
                 ));
                 row.add_prefix(&gtk::Image::from_icon_name("starred-symbolic"));
                 row.connect_activated({
-                    let parent = parent.clone();
+                    let navigation = navigation.clone();
                     let project = project.clone();
-                    move |_| show_project_details(&parent, &project)
+                    move |_| show_project_details(&navigation, &project)
                 });
 
                 let health = gtk::Button::with_label("Check health");
@@ -851,13 +865,14 @@ fn refresh_saved_projects(
         Err(error) => {
             show_content(status, list, feedback);
             feedback.set_text(&error);
-            add_saved_recovery_action(parent, status, list, feedback);
+            add_saved_recovery_action(parent, navigation, status, list, feedback);
         }
     }
 }
 
 fn add_saved_recovery_action(
     parent: &adw::ApplicationWindow,
+    navigation: &adw::NavigationView,
     status: &adw::StatusPage,
     list: &gtk::ListBox,
     feedback: &gtk::Label,
@@ -866,6 +881,7 @@ fn add_saved_recovery_action(
     recover.set_halign(gtk::Align::Start);
     recover.add_css_class("destructive-action");
     recover.connect_clicked({
+        let navigation = navigation.clone();
         let status = status.clone();
         let parent = parent.clone();
         let list = list.clone();
@@ -888,6 +904,7 @@ fn add_saved_recovery_action(
             dialog.connect_response(
                 Some("recover"),
                 {
+                    let navigation = navigation.clone();
                     let status = status.clone();
                     let parent = parent.clone();
                     let list = list.clone();
@@ -897,9 +914,9 @@ fn add_saved_recovery_action(
                         dialog.close();
                         button.set_sensitive(false);
                         feedback.set_text("Preserving damaged saved-project data…");
+                        let navigation = navigation.clone();
                         let status = status.clone();
                         let parent = parent.clone();
-
                         let list = list.clone();
                         let feedback = feedback.clone();
                         let button = button.clone();
@@ -908,7 +925,13 @@ fn add_saved_recovery_action(
                             button.set_sensitive(true);
                             match result {
                                 Ok(Ok(backup)) => {
-                                    refresh_saved_projects(&parent, &status, &list, &feedback);
+                                    refresh_saved_projects(
+                                        &parent,
+                                        &navigation,
+                                        &status,
+                                        &list,
+                                        &feedback,
+                                    );
                                     feedback.set_visible(true);
                                     feedback.set_text(&format!(
                                         "Damaged data was preserved at {}. A fresh saved-project list is ready.",

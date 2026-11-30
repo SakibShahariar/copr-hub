@@ -51,11 +51,12 @@ pub(crate) fn build_ui(app: &adw::Application) {
 
     let stack = adw::ViewStack::new();
     stack.set_vexpand(true);
+    let navigation = adw::NavigationView::new();
 
-    let discover = discover_page::build_discover_page(&window);
+    let discover = discover_page::build_discover_page(&window, &navigation);
     let repositories = repositories_page::build_repositories_page(&window);
     let installed = installed_page::build_installed_page(&window);
-    let saved = saved_page::build_saved_page(&window, &stack, app);
+    let saved = saved_page::build_saved_page(&window, &stack, app, &navigation);
     let activity = activity_page::build_activity_page(&window, &stack);
 
     add_page(
@@ -101,8 +102,13 @@ pub(crate) fn build_ui(app: &adw::Application) {
     let toolbar = adw::ToolbarView::new();
     toolbar.add_top_bar(&header);
     toolbar.set_content(Some(&stack));
+    let main_page = adw::NavigationPage::builder()
+        .title("Copr Hub")
+        .child(&toolbar)
+        .build();
+    navigation.add(&main_page);
 
-    window.set_content(Some(&toolbar));
+    window.set_content(Some(&navigation));
     window.present();
     start_monitoring(app);
     start_scheduled_backups(app);

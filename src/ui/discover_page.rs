@@ -1,7 +1,10 @@
 use super::project_details::show_project_details;
 use super::*;
 
-pub(super) fn build_discover_page(parent: &adw::ApplicationWindow) -> gtk::Widget {
+pub(super) fn build_discover_page(
+    _parent: &adw::ApplicationWindow,
+    navigation: &adw::NavigationView,
+) -> gtk::Widget {
     let content = gtk::Box::new(gtk::Orientation::Vertical, 24);
     content.set_margin_top(24);
     content.set_margin_bottom(24);
@@ -126,7 +129,7 @@ pub(super) fn build_discover_page(parent: &adw::ApplicationWindow) -> gtk::Widge
         let activity_warning = activity_warning.clone();
         let search_button = search_button.clone();
         let progress = progress.clone();
-        let parent = parent.clone();
+        let navigation = navigation.clone();
         let latest_response = latest_response.clone();
         let next_offset = next_offset.clone();
         let has_more = has_more.clone();
@@ -175,7 +178,7 @@ pub(super) fn build_discover_page(parent: &adw::ApplicationWindow) -> gtk::Widge
             let search_button = search_button.clone();
             let search = search.clone();
             let progress = progress.clone();
-            let parent = parent.clone();
+            let navigation = navigation.clone();
             let latest_response = latest_response.clone();
             let next_offset = next_offset.clone();
             let has_more = has_more.clone();
@@ -215,7 +218,7 @@ pub(super) fn build_discover_page(parent: &adw::ApplicationWindow) -> gtk::Widge
                     *latest_response.borrow_mut() = Some(response.clone());
                 }
                 render_projects(
-                    &parent,
+                    &navigation,
                     &results,
                     &status,
                     &feedback,
@@ -241,7 +244,7 @@ pub(super) fn build_discover_page(parent: &adw::ApplicationWindow) -> gtk::Widge
     search_button.connect_clicked(move |_| perform_search());
 
     load_more.connect_clicked({
-        let parent = parent.clone();
+        let navigation = navigation.clone();
         let results = results.clone();
         let status = status.clone();
         let feedback = feedback.clone();
@@ -265,7 +268,7 @@ pub(super) fn build_discover_page(parent: &adw::ApplicationWindow) -> gtk::Widge
             feedback.set_text(&format!("Loading more results after {offset}…"));
             progress.set_visible(true);
 
-            let parent = parent.clone();
+            let navigation = navigation.clone();
             let results = results.clone();
             let status = status.clone();
             let feedback = feedback.clone();
@@ -296,7 +299,7 @@ pub(super) fn build_discover_page(parent: &adw::ApplicationWindow) -> gtk::Widge
                             *has_more.borrow_mut() = page.has_more;
                             *latest_response.borrow_mut() = Some(combined.clone());
                             render_projects(
-                                &parent,
+                                &navigation,
                                 &results,
                                 &status,
                                 &feedback,
@@ -324,7 +327,7 @@ pub(super) fn build_discover_page(parent: &adw::ApplicationWindow) -> gtk::Widge
     });
 
     sort.connect_selected_notify({
-        let parent = parent.clone();
+        let navigation = navigation.clone();
         let results = results.clone();
         let status = status.clone();
         let feedback = feedback.clone();
@@ -334,7 +337,7 @@ pub(super) fn build_discover_page(parent: &adw::ApplicationWindow) -> gtk::Widge
         move |_| {
             if let Some(response) = latest_response.borrow().clone() {
                 render_projects(
-                    &parent,
+                    &navigation,
                     &results,
                     &status,
                     &feedback,
@@ -472,7 +475,7 @@ fn rank_projects(projects: &mut [copr::CoprProject], query: &str) {
 }
 
 fn render_projects(
-    parent: &adw::ApplicationWindow,
+    navigation: &adw::NavigationView,
     list: &gtk::ListBox,
     status: &adw::StatusPage,
     feedback: &gtk::Label,
@@ -554,8 +557,8 @@ fn render_projects(
                 row.add_suffix(&owner);
                 row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
 
-                let parent = parent.clone();
-                row.connect_activated(move |_| show_project_details(&parent, &project));
+                let navigation = navigation.clone();
+                row.connect_activated(move |_| show_project_details(&navigation, &project));
                 list.append(&row);
             }
         }
