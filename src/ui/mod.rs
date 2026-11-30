@@ -55,7 +55,7 @@ pub(crate) fn build_ui(app: &adw::Application) {
 
     let discover = discover_page::build_discover_page(&window, &navigation);
     let repositories = repositories_page::build_repositories_page(&window);
-    let installed = installed_page::build_installed_page(&window);
+    let installed = installed_page::build_installed_page(&window, &navigation);
     let saved = saved_page::build_saved_page(&window, &stack, app, &navigation);
     let activity = activity_page::build_activity_page(&window, &stack);
 

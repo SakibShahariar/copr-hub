@@ -5,9 +5,13 @@ use super::*;
 struct StatusArea {
     status: adw::StatusPage,
     card: gtk::Box,
+    navigation: adw::NavigationView,
 }
 
-pub(super) fn build_installed_page(parent: &adw::ApplicationWindow) -> gtk::Widget {
+pub(super) fn build_installed_page(
+    parent: &adw::ApplicationWindow,
+    navigation: &adw::NavigationView,
+) -> gtk::Widget {
     let content = gtk::Box::new(gtk::Orientation::Vertical, 24);
     content.set_margin_top(24);
     content.set_margin_bottom(24);
@@ -170,6 +174,7 @@ pub(super) fn build_installed_page(parent: &adw::ApplicationWindow) -> gtk::Widg
     });
 
     refresh.connect_clicked({
+        let navigation = navigation.clone();
         let status = status.clone();
         let feedback_card = feedback_card.clone();
         let list = list.clone();
@@ -179,6 +184,7 @@ pub(super) fn build_installed_page(parent: &adw::ApplicationWindow) -> gtk::Widg
         move |_| {
             refresh_installed_packages(
                 &parent,
+                &navigation,
                 &status,
                 &list,
                 &feedback_card,
@@ -188,6 +194,7 @@ pub(super) fn build_installed_page(parent: &adw::ApplicationWindow) -> gtk::Widg
         }
     });
     check_updates.connect_clicked({
+        let navigation = navigation.clone();
         let status = status.clone();
         let feedback_card = feedback_card.clone();
         let list = list.clone();
@@ -197,6 +204,7 @@ pub(super) fn build_installed_page(parent: &adw::ApplicationWindow) -> gtk::Widg
         move |_| {
             refresh_installed_package_updates(
                 &parent,
+                &navigation,
                 &status,
                 &list,
                 &feedback_card,
@@ -206,6 +214,7 @@ pub(super) fn build_installed_page(parent: &adw::ApplicationWindow) -> gtk::Widg
         }
     });
     repair_permissions.connect_clicked({
+        let navigation = navigation.clone();
         let status = status.clone();
         let feedback_card = feedback_card.clone();
         let list = list.clone();
@@ -218,6 +227,7 @@ pub(super) fn build_installed_page(parent: &adw::ApplicationWindow) -> gtk::Widg
             feedback_card.set_visible(true);
             feedback.set_visible(true);
             feedback.set_text("Requesting administrator authorization to repair DNF5 permissions…");
+            let navigation = navigation.clone();
             let status = status.clone();
             let feedback_card = feedback_card.clone();
             let list = list.clone();
@@ -232,6 +242,7 @@ pub(super) fn build_installed_page(parent: &adw::ApplicationWindow) -> gtk::Widg
                         repair_permissions.set_label("Fix DNF permissions");
                         refresh_installed_packages(
                             &parent,
+                            &navigation,
                             &status,
                             &list,
                             &feedback_card,
@@ -255,6 +266,7 @@ pub(super) fn build_installed_page(parent: &adw::ApplicationWindow) -> gtk::Widg
     });
     refresh_installed_packages(
         parent,
+        navigation,
         &status,
         &list,
         &feedback_card,
@@ -267,6 +279,7 @@ pub(super) fn build_installed_page(parent: &adw::ApplicationWindow) -> gtk::Widg
 
 fn refresh_installed_packages(
     parent: &adw::ApplicationWindow,
+    navigation: &adw::NavigationView,
     status: &adw::StatusPage,
     list: &gtk::ListBox,
     feedback_card: &gtk::Box,
@@ -294,6 +307,7 @@ fn refresh_installed_packages(
     let area = StatusArea {
         status: status.clone(),
         card: feedback_card.clone(),
+        navigation: navigation.clone(),
     };
     let feedback = feedback.clone();
     let repair_permissions = repair_permissions.clone();
@@ -364,6 +378,7 @@ fn refresh_installed_packages(
 
 fn refresh_installed_package_updates(
     parent: &adw::ApplicationWindow,
+    navigation: &adw::NavigationView,
     status: &adw::StatusPage,
     list: &gtk::ListBox,
     feedback_card: &gtk::Box,
@@ -389,6 +404,7 @@ fn refresh_installed_package_updates(
     let area = StatusArea {
         status: status.clone(),
         card: feedback_card.clone(),
+        navigation: navigation.clone(),
     };
     let feedback = feedback.clone();
     let repair_permissions = repair_permissions.clone();
@@ -538,6 +554,7 @@ fn render_installed_package_rows(
             .title(package.name.as_str())
             .subtitle(subtitle)
             .subtitle_lines(2)
+            .activatable(true)
             .build();
         row.set_widget_name(&format!(
             "{} {} {} {}{}",
@@ -568,10 +585,10 @@ fn render_installed_package_rows(
         dependencies.set_valign(gtk::Align::Center);
         dependencies.add_css_class("flat");
         dependencies.connect_clicked({
-            let parent = parent.clone();
-            let package_name = package.name.clone();
-            let action_button = dependencies.clone();
-            move |_| show_package_dependency_impact(&parent, &package_name, &action_button)
+            let navigation = area.navigation.clone();
+            let package_data = package.clone();
+            let candidates = updates.get(&package.name).cloned().unwrap_or_default();
+            move |_| show_package_details(&navigation, &package_data, &candidates)
         });
         row.add_suffix(&dependencies);
 
@@ -580,6 +597,7 @@ fn render_installed_package_rows(
         remove.add_css_class("destructive-action");
         remove.connect_clicked({
             let parent = parent.clone();
+            let area = area.clone();
             let status = area.status.clone();
             let feedback_card = area.card.clone();
             let package_name = package.name.clone();
@@ -593,6 +611,7 @@ fn render_installed_package_rows(
                 let refresh_list = list.clone();
                 let refresh_feedback = feedback.clone();
                 let refresh_parent = parent.clone();
+                let refresh_navigation = area.navigation.clone();
                 let refresh_repair_permissions = repair_permissions.clone();
                 confirm_package_operation(
                     &parent,
@@ -603,6 +622,7 @@ fn render_installed_package_rows(
                     move || {
                         refresh_installed_packages(
                             &refresh_parent,
+                            &refresh_navigation,
                             &refresh_status,
                             &refresh_list,
                             &refresh_card,
@@ -614,158 +634,168 @@ fn render_installed_package_rows(
             }
         });
         row.add_suffix(&remove);
+        let navigation = area.navigation.clone();
+        let package_data = package.clone();
+        let candidates = updates.get(&package.name).cloned().unwrap_or_default();
+        row.connect_activated(move |_| {
+            show_package_details(&navigation, &package_data, &candidates)
+        });
         list.append(&row);
     }
 }
 
-fn show_package_dependency_impact(
-    parent: &adw::ApplicationWindow,
-    package_name: &str,
-    action_button: &gtk::Button,
+fn show_package_details(
+    navigation: &adw::NavigationView,
+    package: &system::InstalledCoprPackage,
+    candidates: &[system::AvailablePackageUpdate],
 ) {
-    action_button.set_sensitive(false);
-    let dialog = adw::Dialog::builder()
-        .title(format!("Dependency impact: {package_name}"))
-        .content_width(560)
-        .content_height(620)
+    let page = adw::NavigationPage::builder()
+        .title(package.name.as_str())
         .build();
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
-    content.set_margin_top(20);
-    content.set_margin_bottom(20);
-    content.set_margin_start(20);
-    content.set_margin_end(20);
 
-    let heading = gtk::Label::builder()
-        .label(format!("Dependency impact for {package_name}"))
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 24);
+    content.set_margin_top(24);
+    content.set_margin_bottom(24);
+    content.set_margin_start(24);
+    content.set_margin_end(24);
+
+    let title = gtk::Label::builder()
+        .label(&package.name)
+        .xalign(0.0)
+        .build();
+    title.add_css_class("title-1");
+    content.append(&title);
+    let subtitle = gtk::Label::builder()
+        .label(format!("Installed from {}", package.repository))
         .xalign(0.0)
         .wrap(true)
         .build();
-    heading.add_css_class("title-2");
-    content.append(&heading);
+    subtitle.add_css_class("dim-label");
+    content.append(&subtitle);
 
-    let status = gtk::Label::builder()
-        .label("Reading the local RPM database…")
-        .xalign(0.0)
-        .wrap(true)
+    let overview = adw::PreferencesGroup::builder()
+        .title("Package")
+        .description("Information reported by DNF and the local RPM database.")
         .build();
-    status.add_css_class("dim-label");
-    content.append(&status);
+    overview.add(
+        &adw::ActionRow::builder()
+            .title("Installed version")
+            .subtitle(&package.version)
+            .build(),
+    );
+    overview.add(
+        &adw::ActionRow::builder()
+            .title("Repository")
+            .subtitle(&package.repository)
+            .build(),
+    );
+    if !candidates.is_empty() {
+        let candidate_text = candidates
+            .iter()
+            .take(5)
+            .map(|candidate| format!("{} · {}", candidate.version, candidate.repository))
+            .collect::<Vec<_>>()
+            .join("\n");
+        overview.add(
+            &adw::ActionRow::builder()
+                .title("Upgrade candidates")
+                .subtitle(candidate_text)
+                .subtitle_lines(6)
+                .build(),
+        );
+    }
+    content.append(&overview);
 
-    let requires_heading = gtk::Label::builder()
-        .label("Direct requirements")
-        .xalign(0.0)
-        .build();
-    requires_heading.add_css_class("title-3");
-    content.append(&requires_heading);
-    let requirements = gtk::Label::builder()
-        .label("Loading…")
-        .xalign(0.0)
-        .wrap(true)
-        .selectable(true)
-        .build();
-    content.append(&requirements);
+    let dependency_status = gtk::Label::new(Some("Reading the local RPM database…"));
+    dependency_status.add_css_class("dim-label");
+    dependency_status.set_xalign(0.0);
+    dependency_status.set_wrap(true);
+    content.append(&dependency_status);
 
-    let required_by_heading = gtk::Label::builder()
-        .label("Installed packages that require this package")
-        .xalign(0.0)
-        .wrap(true)
+    let dependencies = adw::PreferencesGroup::builder()
+        .title("Dependencies")
+        .description(
+            "Direct relationships from the local RPM database only; not a DNF transaction preview.",
+        )
         .build();
-    required_by_heading.add_css_class("title-3");
-    content.append(&required_by_heading);
-    let required_by = gtk::Label::builder()
-        .label("Loading…")
-        .xalign(0.0)
-        .wrap(true)
-        .selectable(true)
+    let requirements_row = adw::ActionRow::builder()
+        .title("Direct requirements")
+        .subtitle("Loading…")
+        .subtitle_lines(10)
         .build();
-    content.append(&required_by);
-
-    let note = gtk::Label::builder()
-        .label("Local RPM database only; no network refresh. This is a direct dependency view, not a complete DNF transaction preview. Optional dependencies and dependencies resolved only from remote metadata may not appear.")
-        .xalign(0.0)
-        .wrap(true)
+    dependencies.add(&requirements_row);
+    let required_by_row = adw::ActionRow::builder()
+        .title("Required by installed packages")
+        .subtitle("Loading…")
+        .subtitle_lines(10)
         .build();
-    note.add_css_class("dim-label");
-    content.append(&note);
+    dependencies.add(&required_by_row);
+    content.append(&dependencies);
 
-    let close = gtk::Button::with_label("Close");
-    close.set_halign(gtk::Align::End);
-    close.connect_clicked({
-        let dialog = dialog.clone();
-        move |_| {
-            dialog.close();
-        }
-    });
-    content.append(&close);
-
+    let header = adw::HeaderBar::new();
+    header.set_show_back_button(true);
+    let toolbar = adw::ToolbarView::new();
+    toolbar.add_top_bar(&header);
     let scroll = gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)
         .vscrollbar_policy(gtk::PolicyType::Automatic)
         .child(&content)
         .build();
-    dialog.set_child(Some(&scroll));
-    dialog.connect_closed({
-        let action_button = action_button.clone();
-        move |_| {
-            action_button.set_sensitive(true);
-        }
-    });
-    dialog.present(Some(parent));
+    toolbar.set_content(Some(&scroll));
+    page.set_child(Some(&toolbar));
+    navigation.push(&page);
 
-    let package_name = package_name.to_string();
+    let query_name = package.name.clone();
     gtk::glib::MainContext::default().spawn_local(async move {
-        let query_name = package_name.clone();
         let result = gtk::gio::spawn_blocking(move || {
             system::inspect_package_dependency_impact(&query_name)
         })
         .await;
         match result {
             Ok(Ok(impact)) => {
-                let mut truncation_notes = Vec::new();
+                let mut notes = Vec::new();
                 if impact.requirements_total > impact.requirements.len() {
-                    truncation_notes.push(format!(
+                    notes.push(format!(
                         "showing first {} of {} direct requirements",
                         impact.requirements.len(),
                         impact.requirements_total
                     ));
                 }
                 if impact.required_by_total > impact.required_by.len() {
-                    truncation_notes.push(format!(
+                    notes.push(format!(
                         "showing first {} of {} installed dependents",
                         impact.required_by.len(),
                         impact.required_by_total
                     ));
                 }
-                if truncation_notes.is_empty() {
-                    status.set_text("Dependency data loaded from the local RPM database.");
+                let status_text = if notes.is_empty() {
+                    "Dependency data loaded from the local RPM database.".to_string()
                 } else {
-                    status.set_text(&format!(
-                        "Dependency data loaded from the local RPM database; {}",
-                        truncation_notes.join("; ")
-                    ));
-                }
+                    format!("Dependency data loaded; {}", notes.join("; "))
+                };
+                dependency_status.set_text(&status_text);
                 let requirements_text = if impact.requirements.is_empty() {
                     "No direct requirements were reported.".to_string()
                 } else {
                     impact.requirements.join("\n")
                 };
-                requirements.set_text(&requirements_text);
+                requirements_row.set_subtitle(&requirements_text);
                 let required_by_text = if impact.required_by.is_empty() {
                     "No installed package was reported as requiring this package.".to_string()
                 } else {
                     impact.required_by.join("\n")
                 };
-                required_by.set_text(&required_by_text);
+                required_by_row.set_subtitle(&required_by_text);
             }
             Ok(Err(error)) => {
-                status.set_text(&format!("Could not inspect dependencies: {error}"));
-                requirements.set_text("Unavailable.");
-                required_by.set_text("Unavailable.");
+                dependency_status.set_text(&format!("Could not inspect dependencies: {error}"));
+                requirements_row.set_subtitle("Unavailable.");
+                required_by_row.set_subtitle("Unavailable.");
             }
             Err(_) => {
-                status.set_text("The background dependency query failed unexpectedly.");
-                requirements.set_text("Unavailable.");
-                required_by.set_text("Unavailable.");
+                dependency_status.set_text("The background dependency query failed unexpectedly.");
+                requirements_row.set_subtitle("Unavailable.");
+                required_by_row.set_subtitle("Unavailable.");
             }
         }
     });
