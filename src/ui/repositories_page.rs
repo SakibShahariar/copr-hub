@@ -2,6 +2,15 @@ use super::*;
 use std::cell::Cell;
 use std::rc::Rc;
 
+#[derive(Clone)]
+struct RepositoryContext<'a> {
+    parent: &'a adw::ApplicationWindow,
+    navigation: &'a adw::NavigationView,
+    status: &'a adw::StatusPage,
+    list: &'a gtk::ListBox,
+    feedback: &'a gtk::Label,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RepositoryOriginState {
     Loading,
@@ -23,7 +32,10 @@ impl RepositoryOriginState {
     }
 }
 
-pub(super) fn build_repositories_page(parent: &adw::ApplicationWindow) -> gtk::Widget {
+pub(super) fn build_repositories_page(
+    parent: &adw::ApplicationWindow,
+    navigation: &adw::NavigationView,
+) -> gtk::Widget {
     let content = gtk::Box::new(gtk::Orientation::Vertical, 24);
     content.set_margin_top(24);
     content.set_margin_bottom(24);
@@ -107,28 +119,31 @@ pub(super) fn build_repositories_page(parent: &adw::ApplicationWindow) -> gtk::W
     content.append(&list);
 
     refresh.connect_clicked({
+        let navigation = navigation.clone();
         let status = status.clone();
         let list = list.clone();
         let feedback = feedback.clone();
         let parent = parent.clone();
-        move |_| refresh_repositories(&parent, &status, &list, &feedback)
+        move |_| refresh_repositories(&parent, &navigation, &status, &list, &feedback)
     });
-    refresh_repositories(parent, &status, &list, &feedback);
+    refresh_repositories(parent, navigation, &status, &list, &feedback);
 
     scroll_page(&content)
 }
 
 fn refresh_repositories(
     parent: &adw::ApplicationWindow,
+    navigation: &adw::NavigationView,
     status: &adw::StatusPage,
     list: &gtk::ListBox,
     feedback: &gtk::Label,
 ) {
-    refresh_repositories_with_notice(parent, status, list, feedback, None);
+    refresh_repositories_with_notice(parent, navigation, status, list, feedback, None);
 }
 
 fn refresh_repositories_with_notice(
     parent: &adw::ApplicationWindow,
+    navigation: &adw::NavigationView,
     status: &adw::StatusPage,
     list: &gtk::ListBox,
     feedback: &gtk::Label,
@@ -146,6 +161,7 @@ fn refresh_repositories_with_notice(
     clear_list_box(list);
 
     let parent = parent.clone();
+    let navigation = navigation.clone();
     let status = status.clone();
     let list = list.clone();
     let feedback = feedback.clone();
@@ -162,6 +178,7 @@ fn refresh_repositories_with_notice(
                 }
                 render_repositories(
                     &parent,
+                    &navigation,
                     &status,
                     &list,
                     &feedback,
@@ -169,7 +186,14 @@ fn refresh_repositories_with_notice(
                 );
             }
             Ok(Err(error)) => {
-                render_repositories(&parent, &status, &list, &feedback, Err(error));
+                render_repositories(
+                    &parent,
+                    &navigation,
+                    &status,
+                    &list,
+                    &feedback,
+                    Err(error),
+                );
             }
             Err(_) => {
                 show_status(
@@ -196,6 +220,7 @@ fn refresh_repositories_with_notice(
 
 fn render_repositories(
     parent: &adw::ApplicationWindow,
+    navigation: &adw::NavigationView,
     status: &adw::StatusPage,
     list: &gtk::ListBox,
     feedback: &gtk::Label,
@@ -442,6 +467,7 @@ fn render_repositories(
                 toggle.set_halign(gtk::Align::Fill);
                 toggle.add_css_class("flat");
                 toggle.connect_clicked({
+                    let navigation = navigation.clone();
                     let parent = parent.clone();
                     let status = status.clone();
                     let repository = repository.clone();
@@ -455,14 +481,14 @@ fn render_repositories(
                             feedback.set_text(message);
                             return;
                         }
-                        confirm_repository_toggle(
-                            &parent,
-                            &status,
-                            &repository,
-                            &list,
-                            &feedback,
-                            &action_button,
-                        );
+                        let context = RepositoryContext {
+                            parent: &parent,
+                            navigation: &navigation,
+                            status: &status,
+                            list: &list,
+                            feedback: &feedback,
+                        };
+                        confirm_repository_toggle(&context, &repository, &action_button);
                     }
                 });
                 actions.append(&toggle);
@@ -500,6 +526,7 @@ fn render_repositories(
                     remove.set_halign(gtk::Align::Fill);
                     remove.add_css_class("destructive-action");
                     remove.connect_clicked({
+                        let navigation = navigation.clone();
                         let parent = parent.clone();
                         let status = status.clone();
                         let repository = repository.clone();
@@ -513,14 +540,14 @@ fn render_repositories(
                                 feedback.set_text(message);
                                 return;
                             }
-                            confirm_repository_removal(
-                                &parent,
-                                &status,
-                                &repository,
-                                &list,
-                                &feedback,
-                                &action_button,
-                            );
+                            let context = RepositoryContext {
+                                parent: &parent,
+                                navigation: &navigation,
+                                status: &status,
+                                list: &list,
+                                feedback: &feedback,
+                            };
+                            confirm_repository_removal(&context, &repository, &action_button);
                         }
                     });
                     actions.append(&remove);
@@ -545,6 +572,13 @@ fn render_repositories(
                     move |_| action_dialog.present(Some(&parent))
                 });
                 row.add_suffix(&menu);
+                row.set_activatable(true);
+                row.connect_activated({
+                    let navigation = navigation.clone();
+                    let repository = repository.clone();
+                    let action_dialog = action_dialog.clone();
+                    move |_| show_repository_details(&navigation, &repository, &action_dialog)
+                });
                 list.append(&row);
             }
         }
@@ -559,6 +593,127 @@ fn render_repositories(
             );
         }
     }
+}
+
+fn show_repository_details(
+    navigation: &adw::NavigationView,
+    repository: &system::CoprRepository,
+    action_dialog: &adw::Dialog,
+) {
+    let page = adw::NavigationPage::builder()
+        .title(repository.name.as_str())
+        .build();
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 24);
+    content.set_margin_top(24);
+    content.set_margin_bottom(24);
+    content.set_margin_start(24);
+    content.set_margin_end(24);
+
+    let title = gtk::Label::builder()
+        .label(&repository.name)
+        .xalign(0.0)
+        .build();
+    title.add_css_class("title-1");
+    content.append(&title);
+    let subtitle = gtk::Label::builder()
+        .label(&repository.id)
+        .xalign(0.0)
+        .wrap(true)
+        .build();
+    subtitle.add_css_class("dim-label");
+    content.append(&subtitle);
+
+    let overview = adw::PreferencesGroup::builder()
+        .title("Repository")
+        .description("Configuration read from this system.")
+        .build();
+    overview.add(
+        &adw::ActionRow::builder()
+            .title("Status")
+            .subtitle(if repository.enabled {
+                "Enabled"
+            } else {
+                "Disabled"
+            })
+            .build(),
+    );
+    overview.add(
+        &adw::ActionRow::builder()
+            .title("Configuration file")
+            .subtitle(repository.file.display().to_string())
+            .subtitle_lines(2)
+            .build(),
+    );
+    content.append(&overview);
+
+    let origins_status = gtk::Label::new(Some("Checking DNF recorded install origins…"));
+    origins_status.add_css_class("dim-label");
+    origins_status.set_xalign(0.0);
+    origins_status.set_wrap(true);
+    content.append(&origins_status);
+    let origins_row = adw::ActionRow::builder()
+        .title("Installed packages from this repository")
+        .subtitle("Loading…")
+        .subtitle_lines(8)
+        .build();
+    let origins_group = adw::PreferencesGroup::new();
+    origins_group.add(&origins_row);
+    content.append(&origins_group);
+
+    let manage = gtk::Button::with_label("Manage repository");
+    manage.add_css_class("suggested-action");
+    manage.set_halign(gtk::Align::End);
+    manage.connect_clicked({
+        let dialog = action_dialog.clone();
+        let page = page.clone();
+        move |_| {
+            dialog.present(Some(&page));
+        }
+    });
+    content.append(&manage);
+
+    let header = adw::HeaderBar::new();
+    header.set_show_back_button(true);
+    let toolbar = adw::ToolbarView::new();
+    toolbar.add_top_bar(&header);
+    let scroll = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .vscrollbar_policy(gtk::PolicyType::Automatic)
+        .child(&content)
+        .build();
+    toolbar.set_content(Some(&scroll));
+    page.set_child(Some(&toolbar));
+    navigation.push(&page);
+
+    let repository_id = repository.id.clone();
+    gtk::glib::MainContext::default().spawn_local(async move {
+        let result = gtk::gio::spawn_blocking(move || {
+            system::installed_packages_from_repository(&repository_id)
+        })
+        .await;
+        match result {
+            Ok(Ok(packages)) if packages.is_empty() => {
+                origins_status
+                    .set_text("No RPMs report this repository as their recorded install origin.");
+                origins_row.set_subtitle("Unavailable");
+            }
+            Ok(Ok(packages)) => {
+                origins_status.set_text(&format!(
+                    "{} installed package(s) recorded by DNF as coming from this repository.",
+                    packages.len()
+                ));
+                origins_row.set_subtitle(&packages.join("\n"));
+            }
+            Ok(Err(error)) => {
+                origins_status.set_text("Recorded install origins are unavailable.");
+                origins_row.set_subtitle(&error);
+            }
+            Err(_) => {
+                origins_status.set_text("Recorded install origins are unavailable.");
+                origins_row.set_subtitle("The background DNF query failed unexpectedly.");
+            }
+        }
+    });
 }
 
 fn set_installed_origin_summary(summary: &gtk::Label, packages: &[String]) {
@@ -588,35 +743,28 @@ fn set_installed_origin_summary(summary: &gtk::Label, packages: &[String]) {
 }
 
 fn confirm_repository_toggle(
-    parent: &adw::ApplicationWindow,
-    status: &adw::StatusPage,
+    context: &RepositoryContext<'_>,
     repository: &system::CoprRepository,
-    list: &gtk::ListBox,
-    feedback: &gtk::Label,
     action_button: &gtk::Button,
 ) {
+    let RepositoryContext {
+        parent,
+        navigation,
+        status,
+        list,
+        feedback,
+    } = *context;
     action_button.set_sensitive(false);
     let fedora_release = system::current_fedora_release();
     if repository.enabled {
-        show_repository_toggle_dialog(
-            parent,
-            status,
-            repository,
-            list,
-            feedback,
-            action_button,
-            None,
-        );
+        show_repository_toggle_dialog(context, repository, action_button, None);
         return;
     }
 
     let Some(project_spec) = system::copr_project_spec_from_repository_id(&repository.id) else {
         show_repository_toggle_dialog(
-            parent,
-            status,
+            context,
             repository,
-            list,
-            feedback,
             action_button,
             Some((fedora_release, copr::FedoraCompatibility::Unknown)),
         );
@@ -624,11 +772,8 @@ fn confirm_repository_toggle(
     };
     let Some((owner, project)) = project_spec.split_once('/') else {
         show_repository_toggle_dialog(
-            parent,
-            status,
+            context,
             repository,
-            list,
-            feedback,
             action_button,
             Some((fedora_release, copr::FedoraCompatibility::Unknown)),
         );
@@ -637,11 +782,8 @@ fn confirm_repository_toggle(
 
     if fedora_release.is_none() {
         show_repository_toggle_dialog(
-            parent,
-            status,
+            context,
             repository,
-            list,
-            feedback,
             action_button,
             Some((None, copr::FedoraCompatibility::Unknown)),
         );
@@ -653,6 +795,7 @@ fn confirm_repository_toggle(
     let owner = owner.to_string();
     let project = project.to_string();
     let parent = parent.clone();
+    let navigation = navigation.clone();
     let status = status.clone();
     let repository = repository.clone();
     let list = list.clone();
@@ -665,12 +808,16 @@ fn confirm_repository_toggle(
             Ok(Ok(monitor)) => copr::fedora_compatibility(&monitor, fedora_release),
             Ok(Err(_)) | Err(_) => copr::FedoraCompatibility::Unknown,
         };
+        let dialog_context = RepositoryContext {
+            parent: &parent,
+            navigation: &navigation,
+            status: &status,
+            list: &list,
+            feedback: &feedback,
+        };
         show_repository_toggle_dialog(
-            &parent,
-            &status,
+            &dialog_context,
             &repository,
-            &list,
-            &feedback,
             &action_button,
             Some((fedora_release, compatibility)),
         );
@@ -678,14 +825,18 @@ fn confirm_repository_toggle(
 }
 
 fn show_repository_toggle_dialog(
-    parent: &adw::ApplicationWindow,
-    status: &adw::StatusPage,
+    context: &RepositoryContext<'_>,
     repository: &system::CoprRepository,
-    list: &gtk::ListBox,
-    feedback: &gtk::Label,
     action_button: &gtk::Button,
     compatibility: Option<(Option<u32>, copr::FedoraCompatibility)>,
 ) {
+    let RepositoryContext {
+        parent,
+        navigation,
+        status,
+        list,
+        feedback,
+    } = *context;
     let enabling = !repository.enabled;
     let action = if enabling { "Enable" } else { "Disable" };
     let action_past = if enabling { "enabled" } else { "disabled" };
@@ -738,6 +889,7 @@ fn show_repository_toggle_dialog(
     });
     dialog.connect_response(Some("accept"), {
         let parent = parent.clone();
+        let navigation = navigation.clone();
         let status = status.clone();
         let repository = repository.clone();
         let list = list.clone();
@@ -751,6 +903,7 @@ fn show_repository_toggle_dialog(
             let repository_id = repository.id.clone();
             let activity_repository_id = repository.id.clone();
             let list = list.clone();
+            let navigation = navigation.clone();
             let status = status.clone();
             let feedback = feedback.clone();
             let parent = parent.clone();
@@ -771,7 +924,12 @@ fn show_repository_toggle_dialog(
                         .err()
                         .map(|error| format!("Activity history could not be saved: {error}"));
                         refresh_repositories_with_notice(
-                            &parent, &status, &list, &feedback, notice,
+                            &parent,
+                            &navigation,
+                            &status,
+                            &list,
+                            &feedback,
+                            notice,
                         );
                     }
                     Ok(Err(error)) => {
@@ -790,13 +948,17 @@ fn show_repository_toggle_dialog(
 }
 
 fn confirm_repository_removal(
-    parent: &adw::ApplicationWindow,
-    status: &adw::StatusPage,
+    context: &RepositoryContext<'_>,
     repository: &system::CoprRepository,
-    list: &gtk::ListBox,
-    feedback: &gtk::Label,
     action_button: &gtk::Button,
 ) {
+    let RepositoryContext {
+        parent,
+        navigation,
+        status,
+        list,
+        feedback,
+    } = *context;
     action_button.set_sensitive(false);
     let dialog = adw::AlertDialog::builder()
         .heading(format!("Remove {}?", repository.name))
@@ -818,6 +980,7 @@ fn confirm_repository_removal(
     });
     dialog.connect_response(Some("remove"), {
         let parent = parent.clone();
+        let navigation = navigation.clone();
         let status = status.clone();
         let repository = repository.clone();
         let list = list.clone();
@@ -830,6 +993,7 @@ fn confirm_repository_removal(
             let repository_id = repository.id.clone();
             let activity_repository_id = repository.id.clone();
             let list = list.clone();
+            let navigation = navigation.clone();
             let status = status.clone();
             let feedback = feedback.clone();
             let parent = parent.clone();
@@ -849,7 +1013,12 @@ fn confirm_repository_removal(
                         .err()
                         .map(|error| format!("Activity history could not be saved: {error}"));
                         refresh_repositories_with_notice(
-                            &parent, &status, &list, &feedback, notice,
+                            &parent,
+                            &navigation,
+                            &status,
+                            &list,
+                            &feedback,
+                            notice,
                         );
                     }
                     Ok(Err(error)) => {
