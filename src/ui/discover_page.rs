@@ -485,6 +485,20 @@ fn show_status(
     feedback.set_visible(false);
 }
 
+fn compact_description(value: &str, max_chars: usize) -> String {
+    let plain = copr::plain_text_description(value);
+    let chars: Vec<char> = plain.chars().collect();
+    if chars.len() <= max_chars {
+        return plain;
+    }
+    let boundary = chars[..max_chars]
+        .iter()
+        .rposition(|character| character.is_whitespace())
+        .unwrap_or(max_chars);
+    let text: String = chars[..boundary].iter().collect();
+    format!("{}…", text.trim_end())
+}
+
 fn show_results(status: &adw::StatusPage, results: &gtk::ListBox, feedback: &gtk::Label) {
     status.set_visible(false);
     results.set_visible(true);
@@ -542,20 +556,22 @@ fn render_projects(
                 projects.len()
             ));
             for project in projects {
-                let description = copr::plain_text_description(
+                let subtitle = compact_description(
                     project
                         .description
                         .as_deref()
                         .unwrap_or("No project description provided"),
+                    180,
                 );
-                let subtitle = if description.is_empty() {
+                let subtitle = if subtitle.is_empty() {
                     "No project description provided".to_string()
                 } else {
-                    description
+                    subtitle
                 };
                 let row = adw::ActionRow::builder()
                     .title(gtk::glib::markup_escape_text(&project.name))
                     .subtitle(subtitle)
+                    .subtitle_lines(2)
                     .activatable(true)
                     .build();
                 row.set_widget_name(&format!(
@@ -592,6 +608,22 @@ mod tests {
             description: Some(description.to_string()),
             homepage: None,
         }
+    }
+
+    #[test]
+    fn compact_description_keeps_short_text_and_truncates_long_markdown() {
+        assert_eq!(
+            compact_description("A short description", 40),
+            "A short description"
+        );
+        let markdown = format!(
+            "# Zen Browser\n[X](https://example.com) {}",
+            "word ".repeat(40)
+        );
+        let preview = compact_description(&markdown, 40);
+        assert!(preview.ends_with('…'));
+        assert!(preview.chars().count() <= 41);
+        assert!(!preview.contains("https://"));
     }
 
     #[test]
