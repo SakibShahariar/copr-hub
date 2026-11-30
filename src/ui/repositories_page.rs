@@ -300,47 +300,44 @@ fn render_repositories(
                 status_label.set_tooltip_text(Some("Repository enabled state"));
                 row.add_suffix(&status_label);
 
-                // Keep secondary information and less-used actions in a popover,
+                // Keep secondary information and less-used actions in a dialog,
                 // rather than squeezing every control into the repository row.
-                let actions = gtk::Box::new(gtk::Orientation::Vertical, 8);
-                actions.set_margin_top(12);
-                actions.set_margin_bottom(12);
-                actions.set_margin_start(12);
-                actions.set_margin_end(12);
-                actions.set_size_request(240, -1);
-
+                let actions_group = adw::PreferencesGroup::new();
                 let file_name = repository
                     .file
                     .file_name()
                     .unwrap_or_else(|| std::ffi::OsStr::new("repository file"))
                     .to_string_lossy();
-                let file_label = gtk::Label::new(Some(&format!("Repository file: {file_name}")));
-                file_label.set_width_chars(32);
-                file_label.set_max_width_chars(32);
-                file_label.set_wrap(true);
-                file_label.set_xalign(0.0);
-                file_label.set_tooltip_text(Some(&repository.file.display().to_string()));
-                file_label.add_css_class("dim-label");
-                actions.append(&file_label);
+                let file_row = adw::ActionRow::builder()
+                    .title("Repository file")
+                    .subtitle(file_name.as_ref())
+                    .subtitle_lines(3)
+                    .build();
+                file_row.set_tooltip_text(Some(&repository.file.display().to_string()));
+                actions_group.add(&file_row);
 
                 // Show installed package origins before a user disables or removes
                 // a repository. A failed query is explicitly shown as unknown.
                 let origin_state = Rc::new(Cell::new(RepositoryOriginState::Loading));
-                let origin_summary =
-                    gtk::Label::new(Some("Checking DNF recorded install origins…"));
-                origin_summary.set_wrap(true);
-                origin_summary.set_xalign(0.0);
-                origin_summary.add_css_class("dim-label");
-                actions.append(&origin_summary);
+                let origin_row = adw::ActionRow::builder()
+                    .title("Installed package origins")
+                    .subtitle("Checking DNF recorded install origins…")
+                    .subtitle_lines(6)
+                    .build();
+                actions_group.add(&origin_row);
 
                 let repair_state = gtk::Button::with_label("Fix DNF permissions");
-                repair_state.set_halign(gtk::Align::Fill);
+                repair_state.set_halign(gtk::Align::End);
                 repair_state.add_css_class("flat");
                 repair_state.set_visible(false);
-                actions.append(&repair_state);
+                let repair_row = adw::ActionRow::builder()
+                    .title("Repair permissions")
+                    .build();
+                repair_row.add_suffix(&repair_state);
+                actions_group.add(&repair_row);
                 {
                     let repository_id = repository.id.clone();
-                    let query_summary = origin_summary.clone();
+                    let origin_row = origin_row.clone();
                     let repair_state = repair_state.clone();
                     let origin_state = origin_state.clone();
                     gtk::glib::MainContext::default().spawn_local(async move {
@@ -351,30 +348,31 @@ fn render_repositories(
                         match result {
                             Ok(Ok(packages)) if packages.is_empty() => {
                                 origin_state.set(RepositoryOriginState::Available);
-                                query_summary
-                                    .set_text("No RPMs report this as their recorded install origin");
-                                query_summary.set_tooltip_text(Some(
+                                origin_row.set_subtitle(
+                                    "No RPMs report this as their recorded install origin",
+                                );
+                                origin_row.set_tooltip_text(Some(
                                     "This is DNF recorded install-origin data, not proof that the repository currently provides the package or would supply an upgrade.",
                                 ));
                             }
                             Ok(Ok(packages)) => {
                                 origin_state.set(RepositoryOriginState::Available);
-                                set_installed_origin_summary(&query_summary, &packages);
+                                set_installed_origin_summary(&origin_row, &packages);
                             }
                             Ok(Err(error)) => {
                                 origin_state.set(RepositoryOriginState::Unavailable);
-                                query_summary.set_text(&format!(
+                                origin_row.set_subtitle(&format!(
                                     "Could not read recorded DNF install origins: {error}"
                                 ));
-                                query_summary.set_tooltip_text(Some(&error));
+                                origin_row.set_tooltip_text(Some(&error));
                                 repair_state.set_visible(
                                     system::dnf5_system_state_permission_repair_available(&error),
                                 );
                             }
                             Err(_) => {
                                 origin_state.set(RepositoryOriginState::Unavailable);
-                                query_summary.set_text("Recorded DNF install origins unavailable");
-                                query_summary
+                                origin_row.set_subtitle("Recorded DNF install origins unavailable");
+                                origin_row
                                     .set_tooltip_text(Some("The background DNF query failed."));
                             }
                         }
@@ -383,18 +381,18 @@ fn render_repositories(
 
                 repair_state.connect_clicked({
                     let repository_id = repository.id.clone();
-                    let query_summary = origin_summary.clone();
+                    let origin_row = origin_row.clone();
                     let repair_state = repair_state.clone();
                     let origin_state = origin_state.clone();
                     move |button| {
                         origin_state.set(RepositoryOriginState::Loading);
                         button.set_sensitive(false);
                         button.set_label("Repairing…");
-                        query_summary.set_text(
+                        origin_row.set_subtitle(
                             "Requesting administrator authorization to repair DNF5 permissions…",
                         );
                         let repository_id = repository_id.clone();
-                        let query_summary = query_summary.clone();
+                        let origin_row = origin_row.clone();
                         let repair_state = repair_state.clone();
                         let origin_state = origin_state.clone();
                         gtk::glib::MainContext::default().spawn_local(async move {
@@ -413,14 +411,14 @@ fn render_repositories(
                                     {
                                         Ok(Ok(packages)) => {
                                             origin_state.set(RepositoryOriginState::Available);
-                                            set_installed_origin_summary(&query_summary, &packages);
+                                            set_installed_origin_summary(&origin_row, &packages);
                                             repair_state.set_visible(false);
                                             repair_state.set_label("Fix DNF permissions");
                                             repair_state.set_sensitive(true);
                                         }
                                         Ok(Err(error)) => {
                                             origin_state.set(RepositoryOriginState::Unavailable);
-                                            query_summary.set_text(&format!(
+                                            origin_row.set_subtitle(&format!(
                                                 "Could not read installed package origins: {error}"
                                             ));
                                             repair_state.set_visible(
@@ -431,7 +429,7 @@ fn render_repositories(
                                         }
                                         Err(_) => {
                                             origin_state.set(RepositoryOriginState::Unavailable);
-                                            query_summary.set_text(
+                                            origin_row.set_subtitle(
                                                 "The background DNF query failed unexpectedly.",
                                             );
                                             repair_state.set_label("Try again");
@@ -441,13 +439,13 @@ fn render_repositories(
                                 }
                                 Ok(Err(error)) => {
                                     origin_state.set(RepositoryOriginState::Unavailable);
-                                    query_summary.set_text(&error);
+                                    origin_row.set_subtitle(&error);
                                     repair_state.set_label("Try again");
                                     repair_state.set_sensitive(true);
                                 }
                                 Err(_) => {
                                     origin_state.set(RepositoryOriginState::Unavailable);
-                                    query_summary.set_text(
+                                    origin_row.set_subtitle(
                                         "The DNF5 permission repair failed unexpectedly.",
                                     );
                                     repair_state.set_label("Try again");
@@ -464,7 +462,7 @@ fn render_repositories(
                     "Enable"
                 };
                 let toggle = gtk::Button::with_label(action);
-                toggle.set_halign(gtk::Align::Fill);
+                toggle.set_halign(gtk::Align::End);
                 toggle.add_css_class("flat");
                 toggle.connect_clicked({
                     let navigation = navigation.clone();
@@ -491,7 +489,12 @@ fn render_repositories(
                         confirm_repository_toggle(&context, &repository, &action_button);
                     }
                 });
-                actions.append(&toggle);
+                let toggle_row = adw::ActionRow::builder()
+                    .title("Enable or disable")
+                    .subtitle("Changes system-wide DNF configuration; requires authentication")
+                    .build();
+                toggle_row.add_suffix(&toggle);
+                actions_group.add(&toggle_row);
 
                 if let Some(command) =
                     system::copr_repository_command(&repository.id, !repository.enabled)
@@ -502,7 +505,7 @@ fn render_repositories(
                         "Copy enable command"
                     };
                     let copy_command = gtk::Button::with_label(label);
-                    copy_command.set_halign(gtk::Align::Fill);
+                    copy_command.set_halign(gtk::Align::End);
                     copy_command.add_css_class("flat");
                     copy_command.set_tooltip_text(Some(&command));
                     copy_command.connect_clicked({
@@ -518,12 +521,18 @@ fn render_repositories(
                             }
                         }
                     });
-                    actions.append(&copy_command);
+                    let copy_row = adw::ActionRow::builder()
+                        .title("Equivalent DNF command")
+                        .subtitle(&command)
+                        .subtitle_lines(3)
+                        .build();
+                    copy_row.add_suffix(&copy_command);
+                    actions_group.add(&copy_row);
                 }
 
                 if system::copr_project_spec_from_repository_id(&repository.id).is_some() {
-                    let remove = gtk::Button::with_label("Remove repository");
-                    remove.set_halign(gtk::Align::Fill);
+                    let remove = gtk::Button::with_label("Remove");
+                    remove.set_halign(gtk::Align::End);
                     remove.add_css_class("destructive-action");
                     remove.connect_clicked({
                         let navigation = navigation.clone();
@@ -550,16 +559,21 @@ fn render_repositories(
                             confirm_repository_removal(&context, &repository, &action_button);
                         }
                     });
-                    actions.append(&remove);
+                    let remove_row = adw::ActionRow::builder()
+                        .title("Remove repository")
+                        .subtitle("Deletes the repository configuration, not installed packages")
+                        .build();
+                    remove_row.add_suffix(&remove);
+                    actions_group.add(&remove_row);
                 }
 
                 // Present repository details and actions in an AdwDialog,
                 // which is designed to appear within the parent application window.
                 let action_dialog = adw::Dialog::builder()
-                    .title(format!("{} actions", repository.name))
-                    .content_width(320)
-                    .content_height(400)
-                    .child(&actions)
+                    .title(format!("Manage {}", repository.name))
+                    .content_width(480)
+                    .content_height(560)
+                    .child(&actions_group)
                     .build();
 
                 let menu = gtk::Button::new();
@@ -660,7 +674,7 @@ fn show_repository_details(
     origins_group.add(&origins_row);
     content.append(&origins_group);
 
-    let manage = gtk::Button::with_label("Manage repository");
+    let manage = gtk::Button::with_label("Manage repository actions");
     manage.add_css_class("suggested-action");
     manage.set_halign(gtk::Align::End);
     manage.connect_clicked({
@@ -716,10 +730,10 @@ fn show_repository_details(
     });
 }
 
-fn set_installed_origin_summary(summary: &gtk::Label, packages: &[String]) {
+fn set_installed_origin_summary(row: &adw::ActionRow, packages: &[String]) {
     if packages.is_empty() {
-        summary.set_text("No RPMs report this as their recorded install origin");
-        summary.set_tooltip_text(Some(
+        row.set_subtitle("No RPMs report this as their recorded install origin");
+        row.set_tooltip_text(Some(
             "This is DNF recorded install-origin data, not proof that the repository currently provides the package or would supply an upgrade.",
         ));
         return;
@@ -736,8 +750,8 @@ fn set_installed_origin_summary(summary: &gtk::Label, packages: &[String]) {
             preview.join(", ")
         )
     };
-    summary.set_text(&text);
-    summary.set_tooltip_text(Some(&format!(
+    row.set_subtitle(&text);
+    row.set_tooltip_text(Some(&format!(
         "DNF recorded these RPM install origins. This does not prove the repository currently provides them or would supply an upgrade.\n\nPackages: {names}"
     )));
 }
