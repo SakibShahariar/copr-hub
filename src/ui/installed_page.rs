@@ -1,8 +1,14 @@
 use super::project_details::confirm_package_operation;
 use super::*;
 
+#[derive(Clone)]
+struct StatusArea {
+    status: adw::StatusPage,
+    card: gtk::Box,
+}
+
 pub(super) fn build_installed_page(parent: &adw::ApplicationWindow) -> gtk::Widget {
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 24);
     content.set_margin_top(24);
     content.set_margin_bottom(24);
     content.set_margin_start(24);
@@ -10,11 +16,11 @@ pub(super) fn build_installed_page(parent: &adw::ApplicationWindow) -> gtk::Widg
 
     let heading = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     let title = gtk::Label::builder()
-        .label("Installed COPR packages")
+        .label("Installed")
         .xalign(0.0)
         .hexpand(true)
         .build();
-    title.add_css_class("title-2");
+    title.add_css_class("title-1");
     let refresh = gtk::Button::with_label("Refresh");
     refresh.set_icon_name("view-refresh-symbolic");
     let check_updates = gtk::Button::with_label("Check updates");
@@ -25,13 +31,35 @@ pub(super) fn build_installed_page(parent: &adw::ApplicationWindow) -> gtk::Widg
     heading.append(&check_updates);
     heading.append(&refresh);
     content.append(&heading);
-
-    let filter = gtk::SearchEntry::builder()
-        .placeholder_text("Filter by package, version, or repository")
-        .tooltip_text("Filter the installed COPR package list without making another DNF query")
+    let subtitle = gtk::Label::builder()
+        .label("Packages installed from COPR repositories, with available upgrade candidates from enabled repositories.")
+        .xalign(0.0)
+        .wrap(true)
         .build();
-    content.append(&filter);
+    subtitle.add_css_class("dim-label");
+    content.append(&subtitle);
 
+    let controls = adw::PreferencesGroup::builder()
+        .title("Package list")
+        .description("Filter the installed packages without another DNF query.")
+        .build();
+    let search_row = adw::ActionRow::builder()
+        .title("Filter packages")
+        .subtitle("Package name, version, or repository")
+        .build();
+    let filter = gtk::SearchEntry::builder()
+        .placeholder_text("Name, version, or repository")
+        .tooltip_text("Filter the installed COPR package list without making another DNF query")
+        .width_request(240)
+        .hexpand(true)
+        .build();
+    search_row.add_suffix(&filter);
+    controls.add(&search_row);
+
+    let mode_row = adw::ActionRow::builder()
+        .title("Show")
+        .subtitle("All installed packages or only those with upgrade candidates")
+        .build();
     let filter_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let all_filter = gtk::ToggleButton::with_label("All");
     all_filter.add_css_class("pill");
@@ -41,7 +69,17 @@ pub(super) fn build_installed_page(parent: &adw::ApplicationWindow) -> gtk::Widg
     updates_filter.set_group(Some(&all_filter));
     filter_row.append(&all_filter);
     filter_row.append(&updates_filter);
-    content.append(&filter_row);
+    mode_row.add_suffix(&filter_row);
+    controls.add(&mode_row);
+    content.append(&controls);
+
+    let status = adw::StatusPage::builder()
+        .icon_name("package-x-generic-symbolic")
+        .title("Reading installed packages")
+        .description("Querying DNF for packages installed from COPR repositories…")
+        .build();
+    status.set_vexpand(false);
+    content.append(&status);
 
     let filter_mode = Rc::new(std::cell::Cell::new(false));
     let feedback = gtk::Label::builder()
@@ -51,6 +89,7 @@ pub(super) fn build_installed_page(parent: &adw::ApplicationWindow) -> gtk::Widg
         .build();
     feedback.add_css_class("dim-label");
     feedback.set_hexpand(true);
+    feedback.set_visible(false);
     let feedback_card = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     feedback_card.set_hexpand(true);
     feedback_card.set_margin_top(4);
@@ -68,9 +107,11 @@ pub(super) fn build_installed_page(parent: &adw::ApplicationWindow) -> gtk::Widg
     ));
     repair_permissions.set_visible(false);
     feedback_card.append(&repair_permissions);
+    feedback_card.set_visible(false);
     content.append(&feedback_card);
 
     let list = gtk::ListBox::new();
+    list.set_visible(false);
     list.set_selection_mode(gtk::SelectionMode::None);
     list.add_css_class("boxed-list");
     let filter_query = Rc::new(RefCell::new(String::new()));
@@ -90,11 +131,14 @@ pub(super) fn build_installed_page(parent: &adw::ApplicationWindow) -> gtk::Widg
     filter.connect_search_changed({
         let filter_query = filter_query.clone();
         let list = list.clone();
+        let feedback_card = feedback_card.clone();
         let feedback = feedback.clone();
         move |entry| {
             let query = entry.text().trim().to_string();
             *filter_query.borrow_mut() = query.clone();
             list.invalidate_filter();
+            feedback_card.set_visible(true);
+            feedback.set_visible(true);
             if query.is_empty() {
                 feedback.set_text("Showing all installed COPR packages.");
             } else {
@@ -126,20 +170,44 @@ pub(super) fn build_installed_page(parent: &adw::ApplicationWindow) -> gtk::Widg
     });
 
     refresh.connect_clicked({
+        let status = status.clone();
+        let feedback_card = feedback_card.clone();
         let list = list.clone();
         let feedback = feedback.clone();
         let repair_permissions = repair_permissions.clone();
         let parent = parent.clone();
-        move |_| refresh_installed_packages(&parent, &list, &feedback, &repair_permissions)
+        move |_| {
+            refresh_installed_packages(
+                &parent,
+                &status,
+                &list,
+                &feedback_card,
+                &feedback,
+                &repair_permissions,
+            )
+        }
     });
     check_updates.connect_clicked({
+        let status = status.clone();
+        let feedback_card = feedback_card.clone();
         let list = list.clone();
         let feedback = feedback.clone();
         let repair_permissions = repair_permissions.clone();
         let parent = parent.clone();
-        move |_| refresh_installed_package_updates(&parent, &list, &feedback, &repair_permissions)
+        move |_| {
+            refresh_installed_package_updates(
+                &parent,
+                &status,
+                &list,
+                &feedback_card,
+                &feedback,
+                &repair_permissions,
+            )
+        }
     });
     repair_permissions.connect_clicked({
+        let status = status.clone();
+        let feedback_card = feedback_card.clone();
         let list = list.clone();
         let feedback = feedback.clone();
         let repair_permissions = repair_permissions.clone();
@@ -147,7 +215,11 @@ pub(super) fn build_installed_page(parent: &adw::ApplicationWindow) -> gtk::Widg
         move |button| {
             button.set_sensitive(false);
             button.set_label("Repairing…");
+            feedback_card.set_visible(true);
+            feedback.set_visible(true);
             feedback.set_text("Requesting administrator authorization to repair DNF5 permissions…");
+            let status = status.clone();
+            let feedback_card = feedback_card.clone();
             let list = list.clone();
             let feedback = feedback.clone();
             let repair_permissions = repair_permissions.clone();
@@ -158,7 +230,14 @@ pub(super) fn build_installed_page(parent: &adw::ApplicationWindow) -> gtk::Widg
                         repair_permissions.set_visible(false);
                         repair_permissions.set_sensitive(true);
                         repair_permissions.set_label("Fix DNF permissions");
-                        refresh_installed_packages(&parent, &list, &feedback, &repair_permissions);
+                        refresh_installed_packages(
+                            &parent,
+                            &status,
+                            &list,
+                            &feedback_card,
+                            &feedback,
+                            &repair_permissions,
+                        );
                     }
                     Ok(Err(error)) => {
                         feedback.set_text(&error);
@@ -174,64 +253,109 @@ pub(super) fn build_installed_page(parent: &adw::ApplicationWindow) -> gtk::Widg
             });
         }
     });
-    refresh_installed_packages(parent, &list, &feedback, &repair_permissions);
+    refresh_installed_packages(
+        parent,
+        &status,
+        &list,
+        &feedback_card,
+        &feedback,
+        &repair_permissions,
+    );
 
     scroll_page(&content)
 }
 
 fn refresh_installed_packages(
     parent: &adw::ApplicationWindow,
+    status: &adw::StatusPage,
     list: &gtk::ListBox,
+    feedback_card: &gtk::Box,
     feedback: &gtk::Label,
     repair_permissions: &gtk::Button,
 ) {
     repair_permissions.set_visible(false);
     repair_permissions.set_sensitive(true);
     repair_permissions.set_label("Fix DNF permissions");
-    feedback.set_text("Querying DNF for installed COPR packages…");
+    show_status(
+        status,
+        list,
+        feedback,
+        "package-x-generic-symbolic",
+        "Reading installed packages",
+        "Querying DNF for packages installed from COPR repositories…",
+    );
+    feedback_card.set_visible(false);
     clear_list_box(list);
 
     let parent = parent.clone();
+    let status = status.clone();
     let list = list.clone();
+    let feedback_card = feedback_card.clone();
+    let area = StatusArea {
+        status: status.clone(),
+        card: feedback_card.clone(),
+    };
     let feedback = feedback.clone();
     let repair_permissions = repair_permissions.clone();
     gtk::glib::MainContext::default().spawn_local(async move {
         let response = gtk::gio::spawn_blocking(system::list_installed_copr_packages).await;
         match response {
+            Ok(Ok(packages)) if packages.is_empty() => {
+                show_status(
+                    &status,
+                    &list,
+                    &feedback,
+                    "package-x-generic-symbolic",
+                    "No COPR packages installed",
+                    "DNF did not report any packages installed from COPR repositories.",
+                );
+            }
             Ok(Ok(packages)) => {
                 let count = packages.len();
+                show_content(&status, &list, &feedback);
+                feedback_card.set_visible(true);
                 render_installed_package_rows(
                     &parent,
+                    &area,
                     &list,
                     &feedback,
                     &repair_permissions,
                     packages,
                     std::collections::HashMap::new(),
                 );
-                if count == 0 {
-                    feedback.set_text(
-                        "No installed packages from COPR repositories were reported by DNF.",
-                    );
-                } else {
-                    feedback.set_text(&format!(
-                        "{count} installed COPR package(s). Use Check updates to compare them with enabled repositories."
-                    ));
-                }
+                feedback.set_text(&format!(
+                    "{count} installed COPR package(s). Use Check updates to compare them with enabled repositories."
+                ));
             }
             Ok(Err(error)) => {
                 clear_list_box(&list);
                 if system::dnf5_system_state_permission_repair_available(&error) {
+                    show_content(&status, &list, &feedback);
+                    feedback_card.set_visible(true);
                     feedback.set_text(&format!(
                         "{error}\n\nCopr Hub can restore the expected DNF5 file permissions. Select Fix DNF permissions to authorize that repair."
                     ));
                     repair_permissions.set_visible(true);
                 } else {
-                    feedback.set_text(&error);
+                    show_status(
+                        &status,
+                        &list,
+                        &feedback,
+                        "dialog-error-symbolic",
+                        "Could not read installed packages",
+                        &error,
+                    );
                 }
             }
             Err(_) => {
-                clear_list_box(&list);
-                feedback.set_text("The background package query failed unexpectedly.");
+                show_status(
+                    &status,
+                    &list,
+                    &feedback,
+                    "dialog-error-symbolic",
+                    "Could not read installed packages",
+                    "The background package query failed unexpectedly.",
+                );
                 repair_permissions.set_visible(false);
             }
         }
@@ -240,16 +364,32 @@ fn refresh_installed_packages(
 
 fn refresh_installed_package_updates(
     parent: &adw::ApplicationWindow,
+    status: &adw::StatusPage,
     list: &gtk::ListBox,
+    feedback_card: &gtk::Box,
     feedback: &gtk::Label,
     repair_permissions: &gtk::Button,
 ) {
     repair_permissions.set_visible(false);
-    feedback.set_text("Checking enabled repositories for upgrades to installed COPR packages…");
+    show_status(
+        status,
+        list,
+        feedback,
+        "package-x-generic-symbolic",
+        "Checking for updates",
+        "Comparing installed COPR packages with enabled repositories…",
+    );
+    feedback_card.set_visible(false);
     clear_list_box(list);
 
     let parent = parent.clone();
+    let status = status.clone();
     let list = list.clone();
+    let feedback_card = feedback_card.clone();
+    let area = StatusArea {
+        status: status.clone(),
+        card: feedback_card.clone(),
+    };
     let feedback = feedback.clone();
     let repair_permissions = repair_permissions.clone();
     gtk::glib::MainContext::default().spawn_local(async move {
@@ -262,7 +402,19 @@ fn refresh_installed_package_updates(
         .await;
 
         match response {
+            Ok((Ok(packages), Ok(_candidates))) if packages.is_empty() => {
+                show_status(
+                    &status,
+                    &list,
+                    &feedback,
+                    "package-x-generic-symbolic",
+                    "No COPR packages installed",
+                    "DNF did not report any packages installed from COPR repositories.",
+                );
+            }
             Ok((Ok(packages), Ok(candidates))) => {
+                show_content(&status, &list, &feedback);
+                feedback_card.set_visible(true);
                 let installed_names = packages
                     .iter()
                     .map(|package| package.name.as_str())
@@ -283,6 +435,7 @@ fn refresh_installed_package_updates(
                 let package_count = packages.len();
                 render_installed_package_rows(
                     &parent,
+                    &area,
                     &list,
                     &feedback,
                     &repair_permissions,
@@ -300,8 +453,11 @@ fn refresh_installed_package_updates(
                 }
             }
             Ok((Ok(packages), Err(error))) => {
+                show_content(&status, &list, &feedback);
+                feedback_card.set_visible(true);
                 render_installed_package_rows(
                     &parent,
+                    &area,
                     &list,
                     &feedback,
                     &repair_permissions,
@@ -315,17 +471,32 @@ fn refresh_installed_package_updates(
             Ok((Err(error), _)) => {
                 clear_list_box(&list);
                 if system::dnf5_system_state_permission_repair_available(&error) {
+                    show_content(&status, &list, &feedback);
+                    feedback_card.set_visible(true);
                     feedback.set_text(&format!(
                         "Could not read installed COPR packages: {error}\n\nCopr Hub can restore the expected DNF5 file permissions. Select Fix DNF permissions to authorize that repair."
                     ));
                     repair_permissions.set_visible(true);
                 } else {
-                    feedback.set_text(&format!("Could not read installed COPR packages: {error}"));
+                    show_status(
+                        &status,
+                        &list,
+                        &feedback,
+                        "dialog-error-symbolic",
+                        "Could not read installed packages",
+                        &error,
+                    );
                 }
             }
             Err(_) => {
-                clear_list_box(&list);
-                feedback.set_text("The background update query failed unexpectedly.");
+                show_status(
+                    &status,
+                    &list,
+                    &feedback,
+                    "dialog-error-symbolic",
+                    "Could not check for updates",
+                    "The background update query failed unexpectedly.",
+                );
                 repair_permissions.set_visible(false);
             }
         }
@@ -334,6 +505,7 @@ fn refresh_installed_package_updates(
 
 fn render_installed_package_rows(
     parent: &adw::ApplicationWindow,
+    area: &StatusArea,
     list: &gtk::ListBox,
     feedback: &gtk::Label,
     repair_permissions: &gtk::Button,
@@ -365,6 +537,7 @@ fn render_installed_package_rows(
         let row = adw::ActionRow::builder()
             .title(package.name.as_str())
             .subtitle(subtitle)
+            .subtitle_lines(2)
             .build();
         row.set_widget_name(&format!(
             "{} {} {} {}{}",
@@ -407,12 +580,16 @@ fn render_installed_package_rows(
         remove.add_css_class("destructive-action");
         remove.connect_clicked({
             let parent = parent.clone();
+            let status = area.status.clone();
+            let feedback_card = area.card.clone();
             let package_name = package.name.clone();
             let list = list.clone();
             let feedback = feedback.clone();
             let repair_permissions = repair_permissions.clone();
             let action_button = remove.clone();
             move |_| {
+                let refresh_status = status.clone();
+                let refresh_card = feedback_card.clone();
                 let refresh_list = list.clone();
                 let refresh_feedback = feedback.clone();
                 let refresh_parent = parent.clone();
@@ -426,7 +603,9 @@ fn render_installed_package_rows(
                     move || {
                         refresh_installed_packages(
                             &refresh_parent,
+                            &refresh_status,
                             &refresh_list,
+                            &refresh_card,
                             &refresh_feedback,
                             &refresh_repair_permissions,
                         )

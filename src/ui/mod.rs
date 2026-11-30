@@ -390,6 +390,46 @@ fn add_page(
     page.set_icon_name(Some(icon_name));
 }
 
+pub(super) fn compact_description(value: &str, max_chars: usize) -> String {
+    let plain = copr::plain_text_description(value);
+    let chars: Vec<char> = plain.chars().collect();
+    if chars.len() <= max_chars {
+        return plain;
+    }
+    let boundary = chars[..max_chars]
+        .iter()
+        .rposition(|character| character.is_whitespace())
+        .unwrap_or(max_chars);
+    let text: String = chars[..boundary].iter().collect();
+    format!("{}…", text.trim_end())
+}
+
+pub(super) fn show_status(
+    status: &adw::StatusPage,
+    content: &impl IsA<gtk::Widget>,
+    feedback: &gtk::Label,
+    icon_name: &str,
+    title: &str,
+    description: &str,
+) {
+    status.set_icon_name(Some(icon_name));
+    status.set_title(title);
+    status.set_description(Some(description));
+    status.set_visible(true);
+    content.set_visible(false);
+    feedback.set_visible(false);
+}
+
+pub(super) fn show_content(
+    status: &adw::StatusPage,
+    content: &impl IsA<gtk::Widget>,
+    feedback: &gtk::Label,
+) {
+    status.set_visible(false);
+    content.set_visible(true);
+    feedback.set_visible(true);
+}
+
 fn clear_list_box(list: &gtk::ListBox) {
     while let Some(child) = list.first_child() {
         list.remove(&child);

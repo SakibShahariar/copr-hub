@@ -24,7 +24,7 @@ impl RepositoryOriginState {
 }
 
 pub(super) fn build_repositories_page(parent: &adw::ApplicationWindow) -> gtk::Widget {
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 24);
     content.set_margin_top(24);
     content.set_margin_bottom(24);
     content.set_margin_start(24);
@@ -32,22 +32,49 @@ pub(super) fn build_repositories_page(parent: &adw::ApplicationWindow) -> gtk::W
 
     let heading = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     let title = gtk::Label::builder()
-        .label("COPR repositories")
+        .label("Repositories")
         .xalign(0.0)
         .hexpand(true)
         .build();
-    title.add_css_class("title-2");
+    title.add_css_class("title-1");
     let refresh = gtk::Button::with_label("Refresh");
     refresh.set_icon_name("view-refresh-symbolic");
     heading.append(&title);
     heading.append(&refresh);
     content.append(&heading);
-
-    let filter = gtk::SearchEntry::builder()
-        .placeholder_text("Filter repositories by name, ID, or file")
-        .tooltip_text("Filter the loaded repository list locally")
+    let subtitle = gtk::Label::builder()
+        .label("Enable, disable, and remove COPR repositories detected on this system.")
+        .xalign(0.0)
+        .wrap(true)
         .build();
-    content.append(&filter);
+    subtitle.add_css_class("dim-label");
+    content.append(&subtitle);
+
+    let controls = adw::PreferencesGroup::builder()
+        .title("Repository list")
+        .description("Filter the loaded repositories without rescanning the system.")
+        .build();
+    let filter_row = adw::ActionRow::builder()
+        .title("Filter repositories")
+        .subtitle("Name, ID, or configuration file")
+        .build();
+    let filter = gtk::SearchEntry::builder()
+        .placeholder_text("Name, ID, or file")
+        .tooltip_text("Filter the loaded repository list locally")
+        .width_request(240)
+        .hexpand(true)
+        .build();
+    filter_row.add_suffix(&filter);
+    controls.add(&filter_row);
+    content.append(&controls);
+
+    let status = adw::StatusPage::builder()
+        .icon_name("folder-symbolic")
+        .title("Reading repositories")
+        .description("Scanning COPR repository configuration…")
+        .build();
+    status.set_vexpand(false);
+    content.append(&status);
 
     let feedback = gtk::Label::builder()
         .label("Reading repository configuration…")
@@ -55,9 +82,11 @@ pub(super) fn build_repositories_page(parent: &adw::ApplicationWindow) -> gtk::W
         .wrap(true)
         .build();
     feedback.add_css_class("dim-label");
+    feedback.set_visible(false);
     content.append(&feedback);
 
     let list = gtk::ListBox::new();
+    list.set_visible(false);
     list.set_selection_mode(gtk::SelectionMode::None);
     list.add_css_class("boxed-list");
     list.set_filter_func({
@@ -78,35 +107,46 @@ pub(super) fn build_repositories_page(parent: &adw::ApplicationWindow) -> gtk::W
     content.append(&list);
 
     refresh.connect_clicked({
+        let status = status.clone();
         let list = list.clone();
         let feedback = feedback.clone();
         let parent = parent.clone();
-        move |_| refresh_repositories(&parent, &list, &feedback)
+        move |_| refresh_repositories(&parent, &status, &list, &feedback)
     });
-    refresh_repositories(parent, &list, &feedback);
+    refresh_repositories(parent, &status, &list, &feedback);
 
     scroll_page(&content)
 }
 
 fn refresh_repositories(
     parent: &adw::ApplicationWindow,
+    status: &adw::StatusPage,
     list: &gtk::ListBox,
     feedback: &gtk::Label,
 ) {
-    refresh_repositories_with_notice(parent, list, feedback, None);
+    refresh_repositories_with_notice(parent, status, list, feedback, None);
 }
 
 fn refresh_repositories_with_notice(
     parent: &adw::ApplicationWindow,
+    status: &adw::StatusPage,
     list: &gtk::ListBox,
     feedback: &gtk::Label,
     notice: Option<String>,
 ) {
     system::invalidate_installed_package_origins();
-    feedback.set_text("Reading COPR repository configuration…");
+    show_status(
+        status,
+        list,
+        feedback,
+        "folder-symbolic",
+        "Reading repositories",
+        "Scanning COPR repository configuration…",
+    );
     clear_list_box(list);
 
     let parent = parent.clone();
+    let status = status.clone();
     let list = list.clone();
     let feedback = feedback.clone();
     gtk::glib::MainContext::default().spawn_local(async move {
@@ -120,12 +160,26 @@ fn refresh_repositories_with_notice(
                         scan.unreadable_files.len()
                     ));
                 }
-                render_repositories(&parent, &list, &feedback, Ok(scan.repositories));
+                render_repositories(
+                    &parent,
+                    &status,
+                    &list,
+                    &feedback,
+                    Ok(scan.repositories),
+                );
             }
-            Ok(Err(error)) => render_repositories(&parent, &list, &feedback, Err(error)),
+            Ok(Err(error)) => {
+                render_repositories(&parent, &status, &list, &feedback, Err(error));
+            }
             Err(_) => {
-                clear_list_box(&list);
-                feedback.set_text("The background repository scan failed unexpectedly.");
+                show_status(
+                    &status,
+                    &list,
+                    &feedback,
+                    "dialog-error-symbolic",
+                    "Could not read repositories",
+                    "The background repository scan failed unexpectedly.",
+                );
             }
         }
 
@@ -134,6 +188,7 @@ fn refresh_repositories_with_notice(
         }
         if !notices.is_empty() {
             let current_feedback = feedback.text();
+            feedback.set_visible(true);
             feedback.set_text(&format!("{current_feedback}\n{}", notices.join("\n")));
         }
     });
@@ -141,6 +196,7 @@ fn refresh_repositories_with_notice(
 
 fn render_repositories(
     parent: &adw::ApplicationWindow,
+    status: &adw::StatusPage,
     list: &gtk::ListBox,
     feedback: &gtk::Label,
     response: Result<Vec<system::CoprRepository>, String>,
@@ -148,11 +204,17 @@ fn render_repositories(
     clear_list_box(list);
     match response {
         Ok(repositories) if repositories.is_empty() => {
-            feedback.set_text(
-                "No COPR repositories were found in /etc/yum.repos.d. Add a COPR repository with DNF to see it here.",
+            show_status(
+                status,
+                list,
+                feedback,
+                "folder-symbolic",
+                "No COPR repositories found",
+                "Add a COPR repository with DNF to see it here.",
             );
         }
         Ok(mut repositories) => {
+            show_content(status, list, feedback);
             repositories.sort_by(|left, right| {
                 right.enabled.cmp(&left.enabled).then_with(|| {
                     left.name
@@ -177,22 +239,15 @@ fn render_repositories(
                     } else {
                         format!("Disabled · {disabled}")
                     };
-                    let section_label = gtk::Label::new(Some(&section_title));
-                    section_label.set_xalign(0.0);
-                    section_label.set_margin_top(16);
-                    section_label.set_margin_bottom(4);
-                    section_label.set_margin_start(12);
-                    section_label.add_css_class("heading");
-                    section_label.add_css_class("dim-label");
-                    let section_row = gtk::ListBoxRow::new();
-                    section_row.set_child(Some(&section_label));
+                    let section_row = adw::ActionRow::builder().title(section_title).build();
                     section_row.set_selectable(false);
                     section_row.set_activatable(false);
+                    section_row.add_css_class("dim-label");
                     section_row.set_widget_name("repository-section");
                     list.append(&section_row);
                 }
 
-                let status = if repository.enabled {
+                let status_text = if repository.enabled {
                     "Enabled"
                 } else {
                     "Disabled"
@@ -200,6 +255,7 @@ fn render_repositories(
                 let row = adw::ActionRow::builder()
                     .title(repository.name.as_str())
                     .subtitle(repository.id.as_str())
+                    .subtitle_lines(1)
                     .build();
                 row.set_widget_name(&format!(
                     "{} {} {}",
@@ -210,7 +266,7 @@ fn render_repositories(
                 row.set_tooltip_text(Some(&repository.file.display().to_string()));
                 row.add_prefix(&gtk::Image::from_icon_name("folder-symbolic"));
 
-                let status_label = gtk::Label::new(Some(status));
+                let status_label = gtk::Label::new(Some(status_text));
                 status_label.add_css_class(if repository.enabled {
                     "success"
                 } else {
@@ -387,6 +443,7 @@ fn render_repositories(
                 toggle.add_css_class("flat");
                 toggle.connect_clicked({
                     let parent = parent.clone();
+                    let status = status.clone();
                     let repository = repository.clone();
                     let list = list.clone();
                     let feedback = feedback.clone();
@@ -394,11 +451,13 @@ fn render_repositories(
                     let action_button = toggle.clone();
                     move |_| {
                         if let Some(message) = origin_state.get().blocked_message() {
+                            feedback.set_visible(true);
                             feedback.set_text(message);
                             return;
                         }
                         confirm_repository_toggle(
                             &parent,
+                            &status,
                             &repository,
                             &list,
                             &feedback,
@@ -424,6 +483,7 @@ fn render_repositories(
                         let command = command.clone();
                         let feedback = feedback.clone();
                         move |_| {
+                            feedback.set_visible(true);
                             if let Some(display) = gtk::gdk::Display::default() {
                                 display.clipboard().set_text(&command);
                                 feedback.set_text("Command copied to clipboard.");
@@ -441,6 +501,7 @@ fn render_repositories(
                     remove.add_css_class("destructive-action");
                     remove.connect_clicked({
                         let parent = parent.clone();
+                        let status = status.clone();
                         let repository = repository.clone();
                         let list = list.clone();
                         let feedback = feedback.clone();
@@ -448,11 +509,13 @@ fn render_repositories(
                         let action_button = remove.clone();
                         move |_| {
                             if let Some(message) = origin_state.get().blocked_message() {
+                                feedback.set_visible(true);
                                 feedback.set_text(message);
                                 return;
                             }
                             confirm_repository_removal(
                                 &parent,
+                                &status,
                                 &repository,
                                 &list,
                                 &feedback,
@@ -485,7 +548,16 @@ fn render_repositories(
                 list.append(&row);
             }
         }
-        Err(error) => feedback.set_text(&error),
+        Err(error) => {
+            show_status(
+                status,
+                list,
+                feedback,
+                "dialog-error-symbolic",
+                "Could not read repositories",
+                &error,
+            );
+        }
     }
 }
 
@@ -517,6 +589,7 @@ fn set_installed_origin_summary(summary: &gtk::Label, packages: &[String]) {
 
 fn confirm_repository_toggle(
     parent: &adw::ApplicationWindow,
+    status: &adw::StatusPage,
     repository: &system::CoprRepository,
     list: &gtk::ListBox,
     feedback: &gtk::Label,
@@ -525,13 +598,22 @@ fn confirm_repository_toggle(
     action_button.set_sensitive(false);
     let fedora_release = system::current_fedora_release();
     if repository.enabled {
-        show_repository_toggle_dialog(parent, repository, list, feedback, action_button, None);
+        show_repository_toggle_dialog(
+            parent,
+            status,
+            repository,
+            list,
+            feedback,
+            action_button,
+            None,
+        );
         return;
     }
 
     let Some(project_spec) = system::copr_project_spec_from_repository_id(&repository.id) else {
         show_repository_toggle_dialog(
             parent,
+            status,
             repository,
             list,
             feedback,
@@ -543,6 +625,7 @@ fn confirm_repository_toggle(
     let Some((owner, project)) = project_spec.split_once('/') else {
         show_repository_toggle_dialog(
             parent,
+            status,
             repository,
             list,
             feedback,
@@ -555,6 +638,7 @@ fn confirm_repository_toggle(
     if fedora_release.is_none() {
         show_repository_toggle_dialog(
             parent,
+            status,
             repository,
             list,
             feedback,
@@ -564,10 +648,12 @@ fn confirm_repository_toggle(
         return;
     }
 
+    feedback.set_visible(true);
     feedback.set_text("Checking COPR build targets for Fedora compatibility…");
     let owner = owner.to_string();
     let project = project.to_string();
     let parent = parent.clone();
+    let status = status.clone();
     let repository = repository.clone();
     let list = list.clone();
     let feedback = feedback.clone();
@@ -581,6 +667,7 @@ fn confirm_repository_toggle(
         };
         show_repository_toggle_dialog(
             &parent,
+            &status,
             &repository,
             &list,
             &feedback,
@@ -592,6 +679,7 @@ fn confirm_repository_toggle(
 
 fn show_repository_toggle_dialog(
     parent: &adw::ApplicationWindow,
+    status: &adw::StatusPage,
     repository: &system::CoprRepository,
     list: &gtk::ListBox,
     feedback: &gtk::Label,
@@ -650,6 +738,7 @@ fn show_repository_toggle_dialog(
     });
     dialog.connect_response(Some("accept"), {
         let parent = parent.clone();
+        let status = status.clone();
         let repository = repository.clone();
         let list = list.clone();
         let feedback = feedback.clone();
@@ -657,10 +746,12 @@ fn show_repository_toggle_dialog(
         let action_past = action_past.to_string();
         move |dialog, _response| {
             dialog.close();
+            feedback.set_visible(true);
             feedback.set_text("Applying repository change…");
             let repository_id = repository.id.clone();
             let activity_repository_id = repository.id.clone();
             let list = list.clone();
+            let status = status.clone();
             let feedback = feedback.clone();
             let parent = parent.clone();
             let action_button = action_button.clone();
@@ -679,7 +770,9 @@ fn show_repository_toggle_dialog(
                         )
                         .err()
                         .map(|error| format!("Activity history could not be saved: {error}"));
-                        refresh_repositories_with_notice(&parent, &list, &feedback, notice);
+                        refresh_repositories_with_notice(
+                            &parent, &status, &list, &feedback, notice,
+                        );
                     }
                     Ok(Err(error)) => {
                         action_button.set_sensitive(true);
@@ -698,6 +791,7 @@ fn show_repository_toggle_dialog(
 
 fn confirm_repository_removal(
     parent: &adw::ApplicationWindow,
+    status: &adw::StatusPage,
     repository: &system::CoprRepository,
     list: &gtk::ListBox,
     feedback: &gtk::Label,
@@ -724,16 +818,19 @@ fn confirm_repository_removal(
     });
     dialog.connect_response(Some("remove"), {
         let parent = parent.clone();
+        let status = status.clone();
         let repository = repository.clone();
         let list = list.clone();
         let feedback = feedback.clone();
         let action_button = action_button.clone();
         move |dialog, _response| {
             dialog.close();
+            feedback.set_visible(true);
             feedback.set_text("Removing repository…");
             let repository_id = repository.id.clone();
             let activity_repository_id = repository.id.clone();
             let list = list.clone();
+            let status = status.clone();
             let feedback = feedback.clone();
             let parent = parent.clone();
             let action_button = action_button.clone();
@@ -751,7 +848,9 @@ fn confirm_repository_removal(
                         )
                         .err()
                         .map(|error| format!("Activity history could not be saved: {error}"));
-                        refresh_repositories_with_notice(&parent, &list, &feedback, notice);
+                        refresh_repositories_with_notice(
+                            &parent, &status, &list, &feedback, notice,
+                        );
                     }
                     Ok(Err(error)) => {
                         action_button.set_sensitive(true);

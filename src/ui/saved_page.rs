@@ -6,7 +6,7 @@ pub(super) fn build_saved_page(
     stack: &adw::ViewStack,
     app: &adw::Application,
 ) -> gtk::Widget {
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 24);
     content.set_margin_top(24);
     content.set_margin_bottom(24);
     content.set_margin_start(24);
@@ -14,11 +14,11 @@ pub(super) fn build_saved_page(
 
     let heading = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     let title = gtk::Label::builder()
-        .label("Saved projects")
+        .label("Saved")
         .xalign(0.0)
         .hexpand(true)
         .build();
-    title.add_css_class("title-2");
+    title.add_css_class("title-1");
     let export = gtk::Button::with_label("Export");
     export.set_tooltip_text(Some("Save a JSON backup of your saved projects"));
     export.set_icon_name("document-save-symbolic");
@@ -54,12 +54,31 @@ pub(super) fn build_saved_page(
     heading.append(&title);
     heading.append(&menu);
     content.append(&heading);
-
-    let filter = gtk::SearchEntry::builder()
-        .placeholder_text("Filter saved projects by name, owner, or description")
-        .tooltip_text("Search your locally saved projects")
+    let subtitle = gtk::Label::builder()
+        .label("Saved projects are stored locally and can be monitored for build-health changes.")
+        .xalign(0.0)
+        .wrap(true)
         .build();
-    content.append(&filter);
+    subtitle.add_css_class("dim-label");
+    content.append(&subtitle);
+
+    let controls = adw::PreferencesGroup::builder()
+        .title("Saved projects")
+        .description("Search the saved collection without changing it.")
+        .build();
+    let filter_row = adw::ActionRow::builder()
+        .title("Filter projects")
+        .subtitle("Name, owner, or description")
+        .build();
+    let filter = gtk::SearchEntry::builder()
+        .placeholder_text("Name, owner, or description")
+        .tooltip_text("Search your locally saved projects")
+        .width_request(240)
+        .hexpand(true)
+        .build();
+    filter_row.add_suffix(&filter);
+    controls.add(&filter_row);
+    content.append(&controls);
 
     let feedback = gtk::Label::builder()
         .label("Saved projects are stored locally on this user account.")
@@ -434,27 +453,32 @@ fn show_compare_picker(parent: &adw::ApplicationWindow) {
     heading.set_vexpand(false);
     content.append(&heading);
 
-    let choices_box = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    let choices_group = adw::PreferencesGroup::builder()
+        .title("Projects")
+        .description("Choose two or three projects to compare.")
+        .build();
     let mut choices = Vec::with_capacity(projects.len());
     for project in projects {
-        let description = project
-            .description
-            .as_deref()
-            .filter(|description| !description.trim().is_empty())
-            .unwrap_or("No description");
-        let check = gtk::CheckButton::with_label(&format!(
-            "{} (@{}) — {}",
-            project.name, project.owner, description
-        ));
-        check.set_halign(gtk::Align::Start);
-        choices_box.append(&check);
+        let description = compact_description(
+            project.description.as_deref().unwrap_or("No description"),
+            120,
+        );
+        let check = gtk::CheckButton::new();
+        let row = adw::ActionRow::builder()
+            .title(format!("{} (@{})", project.name, project.owner))
+            .subtitle(description)
+            .subtitle_lines(2)
+            .activatable_widget(&check)
+            .build();
+        row.add_suffix(&check);
+        choices_group.add(&row);
         choices.push((check, project));
     }
 
     let scroll = gtk::ScrolledWindow::builder()
         .vexpand(true)
         .hscrollbar_policy(gtk::PolicyType::Never)
-        .child(&choices_box)
+        .child(&choices_group)
         .build();
     content.append(&scroll);
 
@@ -701,13 +725,14 @@ fn refresh_saved_projects(
                 projects.len()
             ));
             for project in projects {
+                let description = compact_description(
+                    project.description.as_deref().unwrap_or("No description"),
+                    140,
+                );
                 let row = adw::ActionRow::builder()
                     .title(project.name.as_str())
-                    .subtitle(format!(
-                        "@{} · {}",
-                        project.owner,
-                        project.description.as_deref().unwrap_or("No description")
-                    ))
+                    .subtitle(format!("@{} · {}", project.owner, description))
+                    .subtitle_lines(2)
                     .activatable(true)
                     .build();
                 row.set_widget_name(&format!(

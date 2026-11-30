@@ -87,12 +87,12 @@ fn populate_project_details(
     project_title.add_css_class("title-1");
     heading_text.append(&project_title);
     let project_description = gtk::Label::builder()
-        .label(
+        .label(copr::plain_text_description(
             project
                 .description
                 .as_deref()
                 .unwrap_or("This project does not provide a description."),
-        )
+        ))
         .xalign(0.0)
         .wrap(true)
         .build();
@@ -857,6 +857,7 @@ fn render_build_history(
         let row = adw::ActionRow::builder()
             .title(format!("{package_name} {version}"))
             .subtitle(format!("{state} · {date} · {target_summary}"))
+            .subtitle_lines(2)
             .build();
         row.add_prefix(&gtk::Image::from_icon_name(
             if matches!(
@@ -1107,6 +1108,7 @@ fn render_project_monitor(
                     } else {
                         summary.clone()
                     })
+                    .subtitle_lines(2)
                     .build();
                 row.add_prefix(&gtk::Image::from_icon_name("package-x-generic-symbolic"));
                 let has_newer_upstream = targets.iter().any(|(_, build)| {
@@ -1357,6 +1359,7 @@ fn show_build_targets(
         let row = adw::ActionRow::builder()
             .title(target.as_str())
             .subtitle(subtitle)
+            .subtitle_lines(2)
             .build();
         row.add_prefix(&gtk::Image::from_icon_name("package-x-generic-symbolic"));
         list.append(&row);

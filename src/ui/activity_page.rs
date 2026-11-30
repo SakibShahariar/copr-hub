@@ -4,7 +4,7 @@ pub(super) fn build_activity_page(
     parent: &adw::ApplicationWindow,
     stack: &adw::ViewStack,
 ) -> gtk::Widget {
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 24);
     content.set_margin_top(24);
     content.set_margin_bottom(24);
     content.set_margin_start(24);
@@ -12,11 +12,11 @@ pub(super) fn build_activity_page(
 
     let heading = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     let title = gtk::Label::builder()
-        .label("Recent activity")
+        .label("Activity")
         .xalign(0.0)
         .hexpand(true)
         .build();
-    title.add_css_class("title-2");
+    title.add_css_class("title-1");
     let export = gtk::Button::with_label("Export");
     export.set_icon_name("document-save-symbolic");
     export.set_tooltip_text(Some("Export activity history as JSON"));
@@ -27,31 +27,86 @@ pub(super) fn build_activity_page(
     clear.add_css_class("destructive-action");
     let refresh = gtk::Button::with_label("Refresh");
     refresh.set_icon_name("view-refresh-symbolic");
-    heading.append(&title);
-    heading.append(&export);
-    heading.append(&import);
-    heading.append(&clear);
-    heading.append(&refresh);
-    content.append(&heading);
 
-    let filter = gtk::SearchEntry::builder()
-        .placeholder_text("Filter activity by action, target, or summary")
-        .tooltip_text("Search the locally recorded activity without changing history")
+    let action_box = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    action_box.set_margin_top(12);
+    action_box.set_margin_bottom(12);
+    action_box.set_margin_start(12);
+    action_box.set_margin_end(12);
+    action_box.set_size_request(220, -1);
+    for action in [&export, &import, &refresh, &clear] {
+        action.set_halign(gtk::Align::Fill);
+        action.add_css_class("flat");
+        action_box.append(action);
+    }
+    let action_popover = gtk::Popover::new();
+    action_popover.set_child(Some(&action_box));
+    let action_menu = gtk::MenuButton::new();
+    action_menu.set_icon_name("view-more-symbolic");
+    action_menu.set_tooltip_text(Some("Activity history actions"));
+    action_menu.add_css_class("flat");
+    action_menu.set_popover(Some(&action_popover));
+
+    heading.append(&title);
+    heading.append(&action_menu);
+    content.append(&heading);
+    let subtitle = gtk::Label::builder()
+        .label(
+            "A local log of searches, saved projects, package operations, and repository changes.",
+        )
+        .xalign(0.0)
+        .wrap(true)
         .build();
+    subtitle.add_css_class("dim-label");
+    content.append(&subtitle);
+
+    let filters = adw::PreferencesGroup::builder()
+        .title("Filter activity")
+        .description("Narrow the local history without changing it.")
+        .build();
+    let filter = gtk::SearchEntry::builder()
+        .placeholder_text("Action, target, or summary")
+        .tooltip_text("Search the locally recorded activity without changing history")
+        .width_request(240)
+        .hexpand(true)
+        .build();
+    let search_row = adw::ActionRow::builder()
+        .title("Search")
+        .subtitle("Action, target, or summary")
+        .build();
+    search_row.add_suffix(&filter);
+    filters.add(&search_row);
+
     let category =
         gtk::DropDown::from_strings(&["All", "Projects", "Packages", "Repositories", "Other"]);
     category.set_tooltip_text(Some("Filter activity by event category"));
-    let filters = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    filters.append(&filter);
-    filters.append(&category);
+    let category_row = adw::ActionRow::builder()
+        .title("Category")
+        .subtitle("Projects, packages, repositories, or other")
+        .build();
+    category_row.add_suffix(&category);
+    filters.add(&category_row);
+
     let time_range =
         gtk::DropDown::from_strings(&["Any time", "Past 24 hours", "Past 7 days", "Past 30 days"]);
     time_range.set_tooltip_text(Some("Filter activity by age"));
+    let time_row = adw::ActionRow::builder()
+        .title("Time range")
+        .subtitle("Any time, past day, week, or month")
+        .build();
+    time_row.add_suffix(&time_range);
+    filters.add(&time_row);
+
     let clear_filters = gtk::Button::with_label("Clear filters");
     clear_filters.set_tooltip_text(Some("Reset text, category, and time filters"));
-    filters.append(&clear_filters);
+    let reset_row = adw::ActionRow::builder()
+        .title("Reset filters")
+        .subtitle("Restore the full history view")
+        .build();
+    reset_row.add_suffix(&clear_filters);
+    filters.add(&reset_row);
     content.append(&filters);
-    content.append(&time_range);
+
     clear_filters.connect_clicked({
         let filter = filter.clone();
         let category = category.clone();
@@ -63,15 +118,25 @@ pub(super) fn build_activity_page(
         }
     });
 
+    let status = adw::StatusPage::builder()
+        .icon_name("document-properties-symbolic")
+        .title("Loading activity")
+        .description("Reading the local activity history…")
+        .build();
+    status.set_vexpand(false);
+    content.append(&status);
+
     let feedback = gtk::Label::builder()
         .label("Activity history is stored locally on this user account.")
         .xalign(0.0)
         .wrap(true)
         .build();
     feedback.add_css_class("dim-label");
+    feedback.set_visible(false);
     content.append(&feedback);
 
     let list = gtk::ListBox::new();
+    list.set_visible(false);
     let refresh_generation = Rc::new(RefCell::new(0u64));
     list.set_selection_mode(gtk::SelectionMode::None);
     list.add_css_class("boxed-list");
@@ -211,6 +276,7 @@ pub(super) fn build_activity_page(
     });
 
     import.connect_clicked({
+        let status = status.clone();
         let parent = parent.clone();
         let list = list.clone();
         let feedback = feedback.clone();
@@ -226,6 +292,7 @@ pub(super) fn build_activity_page(
                 Some("Cancel"),
             );
             dialog.connect_response({
+                let status = status.clone();
                 let list = list.clone();
                 let feedback = feedback.clone();
                 let import_button = import_button.clone();
@@ -235,6 +302,7 @@ pub(super) fn build_activity_page(
                         match dialog.file().and_then(|file| file.path()) {
                             Some(path) => {
                                 feedback.set_text("Importing activity history…");
+                                let status = status.clone();
                                 let list = list.clone();
                                 let feedback = feedback.clone();
                                 let import_button = import_button.clone();
@@ -247,6 +315,7 @@ pub(super) fn build_activity_page(
                                     match result {
                                         Ok(Ok(summary)) => {
                                             refresh_activity(
+                                                &status,
                                                 &list,
                                                 &feedback,
                                                 &refresh_generation,
@@ -282,12 +351,14 @@ pub(super) fn build_activity_page(
     });
 
     refresh.connect_clicked({
+        let status = status.clone();
         let list = list.clone();
         let feedback = feedback.clone();
         let refresh_generation = refresh_generation.clone();
-        move |_| refresh_activity(&list, &feedback, &refresh_generation)
+        move |_| refresh_activity(&status, &list, &feedback, &refresh_generation)
     });
     clear.connect_clicked({
+        let status = status.clone();
         let list = list.clone();
         let feedback = feedback.clone();
         let parent = parent.clone();
@@ -307,14 +378,17 @@ pub(super) fn build_activity_page(
             dialog.connect_response(
                 Some("clear"),
                 {
+                    let status = status.clone();
                     let list = list.clone();
                     let feedback = feedback.clone();
                     let clear_button = clear_button.clone();
                     let refresh_generation = refresh_generation.clone();
                     move |dialog, _response| {
                         dialog.close();
+                        feedback.set_visible(true);
                         feedback.set_text("Clearing activity history…");
                         clear_button.set_sensitive(false);
+                        let status = status.clone();
                         let list = list.clone();
                         let feedback = feedback.clone();
                         let clear_button = clear_button.clone();
@@ -324,7 +398,13 @@ pub(super) fn build_activity_page(
                             clear_button.set_sensitive(true);
                             match result {
                                 Ok(Ok(())) => {
-                                    refresh_activity(&list, &feedback, &refresh_generation);
+                                    refresh_activity(
+                                        &status,
+                                        &list,
+                                        &feedback,
+                                        &refresh_generation,
+                                    );
+                                    feedback.set_visible(true);
                                     feedback.set_text("Activity history cleared.");
                                 }
                                 Ok(Err(error)) => feedback.set_text(&error),
@@ -339,15 +419,16 @@ pub(super) fn build_activity_page(
             dialog.present(Some(&parent));
         }
     });
-    refresh_activity(&list, &feedback, &refresh_generation);
+    refresh_activity(&status, &list, &feedback, &refresh_generation);
     stack.connect_visible_child_name_notify({
+        let status = status.clone();
         let list = list.clone();
         let feedback = feedback.clone();
         let stack = stack.clone();
         let refresh_generation = refresh_generation.clone();
         move |_| {
             if stack.visible_child_name().as_deref() == Some("activity") {
-                refresh_activity(&list, &feedback, &refresh_generation);
+                refresh_activity(&status, &list, &feedback, &refresh_generation);
             }
         }
     });
@@ -365,13 +446,26 @@ fn format_activity_timestamp(timestamp: u64) -> String {
         .unwrap_or_else(|_| "Unknown time".to_string())
 }
 
-fn refresh_activity(list: &gtk::ListBox, feedback: &gtk::Label, generation: &Rc<RefCell<u64>>) {
+fn refresh_activity(
+    status: &adw::StatusPage,
+    list: &gtk::ListBox,
+    feedback: &gtk::Label,
+    generation: &Rc<RefCell<u64>>,
+) {
     let request_id = {
         let mut generation = generation.borrow_mut();
         *generation = generation.wrapping_add(1);
         *generation
     };
-    feedback.set_text("Loading activity history…");
+    show_status(
+        status,
+        list,
+        feedback,
+        "document-properties-symbolic",
+        "Loading activity",
+        "Reading the local activity history…",
+    );
+    let status = status.clone();
     let list = list.clone();
     let feedback = feedback.clone();
     let generation = generation.clone();
@@ -383,9 +477,17 @@ fn refresh_activity(list: &gtk::ListBox, feedback: &gtk::Label, generation: &Rc<
         clear_list_box(&list);
         match result {
             Ok(Ok(entries)) if entries.is_empty() => {
-                feedback.set_text("No activity recorded yet. Project searches and repository changes will appear here.");
+                show_status(
+                    &status,
+                    &list,
+                    &feedback,
+                    "document-properties-symbolic",
+                    "No activity yet",
+                    "Project searches and repository changes will appear here.",
+                );
             }
             Ok(Ok(entries)) => {
+                show_content(&status, &list, &feedback);
                 feedback.set_text(&format!(
                     "{} recent event(s) · stored locally",
                     entries.len()
@@ -398,6 +500,7 @@ fn refresh_activity(list: &gtk::ListBox, feedback: &gtk::Label, generation: &Rc<
                             format_activity_timestamp(entry.timestamp),
                             entry.summary
                         ))
+                        .subtitle_lines(1)
                         .build();
                     row.set_widget_name(&format!(
                         "{}|{}|{} {} {}",
@@ -412,15 +515,26 @@ fn refresh_activity(list: &gtk::ListBox, feedback: &gtk::Label, generation: &Rc<
                 }
             }
             Ok(Err(error)) => {
+                show_content(&status, &list, &feedback);
                 feedback.set_text(&error);
-                add_activity_recovery_action(&list, &feedback, &generation);
-            },
-            Err(_) => feedback.set_text("The background activity-history read failed unexpectedly."),
+                add_activity_recovery_action(&status, &list, &feedback, &generation);
+            }
+            Err(_) => {
+                show_status(
+                    &status,
+                    &list,
+                    &feedback,
+                    "dialog-error-symbolic",
+                    "Could not read activity history",
+                    "The background activity-history read failed unexpectedly.",
+                );
+            }
         }
     });
 }
 
 fn add_activity_recovery_action(
+    status: &adw::StatusPage,
     list: &gtk::ListBox,
     feedback: &gtk::Label,
     generation: &Rc<RefCell<u64>>,
@@ -429,10 +543,13 @@ fn add_activity_recovery_action(
     recover.set_halign(gtk::Align::Start);
     recover.add_css_class("destructive-action");
     recover.connect_clicked({
+        let status = status.clone();
         let list = list.clone();
         let feedback = feedback.clone();
         let generation = generation.clone();
         move |button| {
+            feedback.set_visible(true);
+            let status = status.clone();
             let dialog = adw::AlertDialog::builder()
                 .heading("Preserve damaged activity history?")
                 .body("Copr Hub will move the unreadable file to a timestamped .corrupt backup beside it, then start with an empty activity history. The original bytes will not be deleted.")
@@ -446,6 +563,7 @@ fn add_activity_recovery_action(
             dialog.connect_response(
                 Some("recover"),
                 {
+                    let status = status.clone();
                     let list = list.clone();
                     let feedback = feedback.clone();
                     let generation = generation.clone();
@@ -454,6 +572,7 @@ fn add_activity_recovery_action(
                         dialog.close();
                         button.set_sensitive(false);
                         feedback.set_text("Preserving damaged activity history…");
+                        let status = status.clone();
                         let list = list.clone();
                         let feedback = feedback.clone();
                         let generation = generation.clone();
@@ -463,7 +582,8 @@ fn add_activity_recovery_action(
                             button.set_sensitive(true);
                             match result {
                                 Ok(Ok(backup)) => {
-                                    refresh_activity(&list, &feedback, &generation);
+                                    refresh_activity(&status, &list, &feedback, &generation);
+                                    feedback.set_visible(true);
                                     feedback.set_text(&format!(
                                         "Damaged history was preserved at {}. A fresh activity history is ready.",
                                         backup.display()
