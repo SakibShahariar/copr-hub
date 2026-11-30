@@ -567,31 +567,23 @@ fn render_repositories(
                     actions_group.add(&remove_row);
                 }
 
-                // Present repository details and actions in an AdwDialog,
-                // which is designed to appear within the parent application window.
-                let action_dialog = adw::Dialog::builder()
-                    .title(format!("Manage {}", repository.name))
-                    .content_width(480)
-                    .content_height(560)
-                    .child(&actions_group)
-                    .build();
-
                 let menu = gtk::Button::new();
                 menu.set_icon_name("view-more-symbolic");
                 menu.set_tooltip_text(Some("Repository actions and details"));
                 menu.add_css_class("flat");
                 menu.connect_clicked({
-                    let action_dialog = action_dialog.clone();
-                    let parent = parent.clone();
-                    move |_| action_dialog.present(Some(&parent))
+                    let navigation = navigation.clone();
+                    let repository = repository.clone();
+                    let actions_group = actions_group.clone();
+                    move |_| show_repository_details(&navigation, &repository, &actions_group)
                 });
                 row.add_suffix(&menu);
                 row.set_activatable(true);
                 row.connect_activated({
                     let navigation = navigation.clone();
                     let repository = repository.clone();
-                    let action_dialog = action_dialog.clone();
-                    move |_| show_repository_details(&navigation, &repository, &action_dialog)
+                    let actions_group = actions_group.clone();
+                    move |_| show_repository_details(&navigation, &repository, &actions_group)
                 });
                 list.append(&row);
             }
@@ -612,7 +604,7 @@ fn render_repositories(
 fn show_repository_details(
     navigation: &adw::NavigationView,
     repository: &system::CoprRepository,
-    action_dialog: &adw::Dialog,
+    actions_group: &adw::PreferencesGroup,
 ) {
     let page = adw::NavigationPage::builder()
         .title(repository.name.as_str())
@@ -660,31 +652,10 @@ fn show_repository_details(
     );
     content.append(&overview);
 
-    let origins_status = gtk::Label::new(Some("Checking DNF recorded install origins…"));
-    origins_status.add_css_class("dim-label");
-    origins_status.set_xalign(0.0);
-    origins_status.set_wrap(true);
-    content.append(&origins_status);
-    let origins_row = adw::ActionRow::builder()
-        .title("Installed packages from this repository")
-        .subtitle("Loading…")
-        .subtitle_lines(8)
-        .build();
-    let origins_group = adw::PreferencesGroup::new();
-    origins_group.add(&origins_row);
-    content.append(&origins_group);
-
-    let manage = gtk::Button::with_label("Manage repository actions");
-    manage.add_css_class("suggested-action");
-    manage.set_halign(gtk::Align::End);
-    manage.connect_clicked({
-        let dialog = action_dialog.clone();
-        let page = page.clone();
-        move |_| {
-            dialog.present(Some(&page));
-        }
-    });
-    content.append(&manage);
+    let actions_heading = gtk::Label::builder().label("Actions").xalign(0.0).build();
+    actions_heading.add_css_class("title-3");
+    content.append(&actions_heading);
+    content.append(actions_group);
 
     let header = adw::HeaderBar::new();
     header.set_show_back_button(true);
@@ -698,36 +669,6 @@ fn show_repository_details(
     toolbar.set_content(Some(&scroll));
     page.set_child(Some(&toolbar));
     navigation.push(&page);
-
-    let repository_id = repository.id.clone();
-    gtk::glib::MainContext::default().spawn_local(async move {
-        let result = gtk::gio::spawn_blocking(move || {
-            system::installed_packages_from_repository(&repository_id)
-        })
-        .await;
-        match result {
-            Ok(Ok(packages)) if packages.is_empty() => {
-                origins_status
-                    .set_text("No RPMs report this repository as their recorded install origin.");
-                origins_row.set_subtitle("Unavailable");
-            }
-            Ok(Ok(packages)) => {
-                origins_status.set_text(&format!(
-                    "{} installed package(s) recorded by DNF as coming from this repository.",
-                    packages.len()
-                ));
-                origins_row.set_subtitle(&packages.join("\n"));
-            }
-            Ok(Err(error)) => {
-                origins_status.set_text("Recorded install origins are unavailable.");
-                origins_row.set_subtitle(&error);
-            }
-            Err(_) => {
-                origins_status.set_text("Recorded install origins are unavailable.");
-                origins_row.set_subtitle("The background DNF query failed unexpectedly.");
-            }
-        }
-    });
 }
 
 fn set_installed_origin_summary(row: &adw::ActionRow, packages: &[String]) {
