@@ -92,6 +92,7 @@ pub(super) fn build_saved_page(
         .description("Explore projects in Discover and save the ones you want to monitor here.")
         .build();
     status.set_vexpand(true);
+    status.set_height_request(420);
     status.set_visible(false);
     content.append(&status);
 
@@ -205,6 +206,7 @@ pub(super) fn build_saved_page(
 
     let list = gtk::ListBox::new();
     list.set_vexpand(true);
+    list.set_height_request(420);
     list.set_selection_mode(gtk::SelectionMode::None);
     list.add_css_class("boxed-list");
     list.set_filter_func({
