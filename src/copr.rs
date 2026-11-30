@@ -66,6 +66,57 @@ pub fn sanitize_project_description(value: &str) -> String {
         .collect()
 }
 
+/// Render common Markdown from COPR descriptions as plain text suitable for a
+/// compact row subtitle. Links keep their label, images keep their alt text,
+/// and headings/lists keep their content without the Markdown punctuation.
+pub fn plain_text_description(value: &str) -> String {
+    let chars: Vec<char> = value.chars().collect();
+    let mut output = String::with_capacity(value.len());
+    let mut index = 0;
+
+    while index < chars.len() {
+        let character = chars[index];
+        if character == '!' && chars.get(index + 1) == Some(&'[') {
+            index += 1;
+            continue;
+        }
+        if matches!(character, '[' | '`') {
+            index += 1;
+            continue;
+        }
+        if character == ']' {
+            if chars.get(index + 1) == Some(&'(') {
+                index += 2;
+                let mut depth = 1usize;
+                while index < chars.len() && depth > 0 {
+                    match chars[index] {
+                        '(' => depth += 1,
+                        ')' => depth -= 1,
+                        _ => {}
+                    }
+                    index += 1;
+                }
+            } else {
+                index += 1;
+            }
+            continue;
+        }
+        if matches!(character, '#' | '>' | '*' | '-' | '+')
+            && chars
+                .get(index + 1)
+                .is_some_and(|next| next.is_whitespace())
+            && (output.is_empty() || output.ends_with('\n'))
+        {
+            index += 1;
+            continue;
+        }
+        output.push(character);
+        index += 1;
+    }
+
+    output.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 fn validate_project_identity(owner: &str, project: &str) -> Result<(), String> {
     if valid_project_identity(owner, project) {
         Ok(())
@@ -992,6 +1043,30 @@ mod tests {
         assert_eq!(
             sanitize_project_description(description),
             "ABC\nemoji 👩‍💻 and فارسی"
+        );
+    }
+
+    #[test]
+    fn plain_text_description_removes_markdown_without_losing_labels() {
+        let description = "# Zen Browser\n\
+            [⚡ Powered By: Copr](https://img.shields.io/badge/copr-blue) \
+            ![Architecture](https://img.shields.io/badge/x86_64) `source`\n\
+            - A Firefox-based browser";
+        assert_eq!(
+            super::plain_text_description(description),
+            "Zen Browser ⚡ Powered By: Copr Architecture source A Firefox-based browser"
+        );
+    }
+
+    #[test]
+    fn plain_text_description_handles_nested_and_unclosed_links() {
+        assert_eq!(
+            super::plain_text_description("[[text](https://one)](https://two)"),
+            "text"
+        );
+        assert_eq!(
+            super::plain_text_description("plain [unclosed"),
+            "plain unclosed"
         );
     }
 

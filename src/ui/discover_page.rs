@@ -2,70 +2,78 @@ use super::project_details::show_project_details;
 use super::*;
 
 pub(super) fn build_discover_page(parent: &adw::ApplicationWindow) -> gtk::Widget {
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 20);
-    content.set_margin_top(32);
-    content.set_margin_bottom(32);
-    content.set_margin_start(32);
-    content.set_margin_end(32);
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 24);
+    content.set_margin_top(24);
+    content.set_margin_bottom(24);
+    content.set_margin_start(24);
+    content.set_margin_end(24);
     content.set_valign(gtk::Align::Start);
     content.set_hexpand(true);
 
-    let hero = gtk::Box::new(gtk::Orientation::Horizontal, 16);
-    hero.set_hexpand(true);
-    let hero_icon = gtk::Image::from_icon_name("system-software-install-symbolic");
-    hero_icon.set_pixel_size(40);
-    hero_icon.set_valign(gtk::Align::Start);
-    hero.append(&hero_icon);
+    let title = gtk::Label::builder().label("Discover").xalign(0.0).build();
+    title.add_css_class("title-1");
+    content.append(&title);
+    let subtitle = gtk::Label::builder()
+        .label("Find community-built software for Fedora. Search projects, inspect their details, and decide what to add to your system.")
+        .xalign(0.0)
+        .wrap(true)
+        .build();
+    subtitle.add_css_class("dim-label");
+    content.append(&subtitle);
 
-    let hero_text = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    hero_text.set_hexpand(true);
-    let hero_title = gtk::Label::new(Some("Find your next COPR project"));
-    hero_title.set_xalign(0.0);
-    hero_title.add_css_class("title-1");
-    hero_text.append(&hero_title);
-    let hero_description = gtk::Label::new(Some(
-        "Explore community-built software for Fedora. Search projects, inspect their details, and decide what to add to your system.",
-    ));
-    hero_description.set_xalign(0.0);
-    hero_description.set_wrap(true);
-    hero_description.add_css_class("dim-label");
-    hero_text.append(&hero_description);
-    hero.append(&hero_text);
-    content.append(&hero);
+    let search_group = adw::PreferencesGroup::builder()
+        .title("Search COPR")
+        .description("Look up projects by name, package, or owner.")
+        .build();
 
-    let search_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    search_row.set_hexpand(true);
-
+    let search_row = adw::ActionRow::builder()
+        .title("Project or owner")
+        .subtitle("Press Enter to search the COPR catalogue")
+        .build();
     let search = gtk::SearchEntry::builder()
-        .placeholder_text("Search COPR projects, packages, or owners")
+        .placeholder_text("e.g. zen-browser")
         .tooltip_text("Enter a query and press Enter to search COPR")
+        .width_request(240)
         .hexpand(true)
         .build();
     let search_button = gtk::Button::with_label("Search");
+    search_button.set_icon_name("system-search-symbolic");
     search_button.add_css_class("suggested-action");
-    search_row.append(&search);
-    search_row.append(&search_button);
-    content.append(&search_row);
+    search_button.set_valign(gtk::Align::Center);
+    search_row.add_suffix(&search);
+    search_row.add_suffix(&search_button);
+    search_group.add(&search_row);
 
-    let sort_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let sort_label = gtk::Label::builder()
-        .label("Sort results")
-        .xalign(0.0)
-        .hexpand(true)
+    let sort_row = adw::ActionRow::builder()
+        .title("Sort results")
+        .subtitle("Reorder the current results locally")
         .build();
-    sort_label.add_css_class("dim-label");
     let sort =
         gtk::DropDown::from_strings(&["Most relevant", "COPR order", "Project name", "Owner"]);
     sort.set_tooltip_text(Some("Sort the current search results"));
-    sort_row.append(&sort_label);
-    sort_row.append(&sort);
-    content.append(&sort_row);
+    sort_row.add_suffix(&sort);
+    search_group.add(&sort_row);
 
-    let result_filter = gtk::SearchEntry::builder()
-        .placeholder_text("Filter results by project, owner, or description")
-        .tooltip_text("Filter the current results locally without making another request")
+    let filter_row = adw::ActionRow::builder()
+        .title("Filter results")
+        .subtitle("Narrow the current results without another request")
         .build();
-    content.append(&result_filter);
+    let result_filter = gtk::SearchEntry::builder()
+        .placeholder_text("Project, owner, or description")
+        .tooltip_text("Filter the current results locally without making another request")
+        .width_request(240)
+        .build();
+    filter_row.add_suffix(&result_filter);
+    search_group.add(&filter_row);
+    content.append(&search_group);
+
+    let status = adw::StatusPage::builder()
+        .icon_name("system-search-symbolic")
+        .title("Ready to search")
+        .description("Enter a COPR project, package, or owner name above to see matching projects.")
+        .build();
+    status.set_vexpand(false);
+    content.append(&status);
 
     let feedback = gtk::Label::builder()
         .label("Search the COPR catalogue to find community projects.")
@@ -73,6 +81,7 @@ pub(super) fn build_discover_page(parent: &adw::ApplicationWindow) -> gtk::Widge
         .xalign(0.0)
         .build();
     feedback.add_css_class("dim-label");
+    feedback.set_visible(false);
     content.append(&feedback);
 
     let activity_warning = gtk::Label::new(None);
@@ -90,6 +99,7 @@ pub(super) fn build_discover_page(parent: &adw::ApplicationWindow) -> gtk::Widge
     let has_more = Rc::new(RefCell::new(false));
     results.set_selection_mode(gtk::SelectionMode::None);
     results.add_css_class("boxed-list");
+    results.set_visible(false);
     results.set_filter_func({
         let result_filter = result_filter.clone();
         move |row| {
@@ -111,6 +121,7 @@ pub(super) fn build_discover_page(parent: &adw::ApplicationWindow) -> gtk::Widge
     let perform_search = {
         let search = search.clone();
         let results = results.clone();
+        let status = status.clone();
         let feedback = feedback.clone();
         let activity_warning = activity_warning.clone();
         let search_button = search_button.clone();
@@ -131,10 +142,19 @@ pub(super) fn build_discover_page(parent: &adw::ApplicationWindow) -> gtk::Widge
                 load_more.set_visible(false);
                 activity_warning.set_visible(false);
                 feedback.set_text("Enter a COPR project name to search.");
+                show_status(
+                    &status,
+                    &results,
+                    &feedback,
+                    "Ready to search",
+                    "Enter a COPR project, package, or owner name above to see matching projects.",
+                );
                 return;
             }
 
             feedback.set_text("Searching COPR…");
+            status.set_title("Searching COPR…");
+            status.set_description(Some("Fetching projects from the COPR catalogue."));
             activity_warning.set_visible(false);
             clear_list_box(&results);
             *latest_response.borrow_mut() = None;
@@ -148,6 +168,7 @@ pub(super) fn build_discover_page(parent: &adw::ApplicationWindow) -> gtk::Widge
 
             let activity_query = query.clone();
             let results = results.clone();
+            let status = status.clone();
             let feedback = feedback.clone();
             let activity_warning = activity_warning.clone();
             let search_button = search_button.clone();
@@ -195,6 +216,7 @@ pub(super) fn build_discover_page(parent: &adw::ApplicationWindow) -> gtk::Widge
                 render_projects(
                     &parent,
                     &results,
+                    &status,
                     &feedback,
                     response,
                     &activity_query,
@@ -220,6 +242,7 @@ pub(super) fn build_discover_page(parent: &adw::ApplicationWindow) -> gtk::Widge
     load_more.connect_clicked({
         let parent = parent.clone();
         let results = results.clone();
+        let status = status.clone();
         let feedback = feedback.clone();
         let search = search.clone();
         let search_button = search_button.clone();
@@ -243,6 +266,7 @@ pub(super) fn build_discover_page(parent: &adw::ApplicationWindow) -> gtk::Widge
 
             let parent = parent.clone();
             let results = results.clone();
+            let status = status.clone();
             let feedback = feedback.clone();
             let search = search.clone();
             let search_button = search_button.clone();
@@ -273,6 +297,7 @@ pub(super) fn build_discover_page(parent: &adw::ApplicationWindow) -> gtk::Widge
                             render_projects(
                                 &parent,
                                 &results,
+                                &status,
                                 &feedback,
                                 combined,
                                 search.text().trim(),
@@ -300,6 +325,7 @@ pub(super) fn build_discover_page(parent: &adw::ApplicationWindow) -> gtk::Widge
     sort.connect_selected_notify({
         let parent = parent.clone();
         let results = results.clone();
+        let status = status.clone();
         let feedback = feedback.clone();
         let latest_response = latest_response.clone();
         let search = search.clone();
@@ -309,6 +335,7 @@ pub(super) fn build_discover_page(parent: &adw::ApplicationWindow) -> gtk::Widge
                 render_projects(
                     &parent,
                     &results,
+                    &status,
                     &feedback,
                     response,
                     search.text().trim(),
@@ -319,7 +346,7 @@ pub(super) fn build_discover_page(parent: &adw::ApplicationWindow) -> gtk::Widge
     });
 
     let clamp = adw::Clamp::builder()
-        .maximum_size(640)
+        .maximum_size(820)
         .child(&content)
         .build();
     scroll_page(&clamp)
@@ -443,9 +470,31 @@ fn rank_projects(projects: &mut [copr::CoprProject], query: &str) {
     projects.sort_by_key(|project| project_relevance(project, query));
 }
 
+fn show_status(
+    status: &adw::StatusPage,
+    results: &gtk::ListBox,
+    feedback: &gtk::Label,
+    title: &str,
+    description: &str,
+) {
+    clear_list_box(results);
+    status.set_title(title);
+    status.set_description(Some(description));
+    status.set_visible(true);
+    results.set_visible(false);
+    feedback.set_visible(false);
+}
+
+fn show_results(status: &adw::StatusPage, results: &gtk::ListBox, feedback: &gtk::Label) {
+    status.set_visible(false);
+    results.set_visible(true);
+    feedback.set_visible(true);
+}
+
 fn render_projects(
     parent: &adw::ApplicationWindow,
     list: &gtk::ListBox,
+    status: &adw::StatusPage,
     feedback: &gtk::Label,
     response: Result<Vec<copr::CoprProject>, String>,
     query: &str,
@@ -453,10 +502,16 @@ fn render_projects(
 ) {
     match response {
         Ok(projects) if projects.is_empty() => {
-            clear_list_box(list);
-            feedback.set_text("No projects matched that search. Try a different name or owner.");
+            show_status(
+                status,
+                list,
+                feedback,
+                "No projects found",
+                "Try a different project name, owner, or filter.",
+            );
         }
         Ok(mut projects) => {
+            show_results(status, list, feedback);
             clear_list_box(list);
             match sort_order {
                 0 => rank_projects(&mut projects, query),
@@ -487,14 +542,20 @@ fn render_projects(
                 projects.len()
             ));
             for project in projects {
+                let description = copr::plain_text_description(
+                    project
+                        .description
+                        .as_deref()
+                        .unwrap_or("No project description provided"),
+                );
+                let subtitle = if description.is_empty() {
+                    "No project description provided".to_string()
+                } else {
+                    description
+                };
                 let row = adw::ActionRow::builder()
                     .title(gtk::glib::markup_escape_text(&project.name))
-                    .subtitle(gtk::glib::markup_escape_text(
-                        project
-                            .description
-                            .as_deref()
-                            .unwrap_or("No project description provided"),
-                    ))
+                    .subtitle(subtitle)
                     .activatable(true)
                     .build();
                 row.set_widget_name(&format!(
@@ -504,7 +565,9 @@ fn render_projects(
                     project.description.as_deref().unwrap_or("")
                 ));
                 row.add_prefix(&gtk::Image::from_icon_name("package-x-generic-symbolic"));
-                row.add_suffix(&gtk::Label::new(Some(&format!("@{}", project.owner))));
+                let owner = gtk::Label::new(Some(&format!("@{}", project.owner)));
+                owner.add_css_class("dim-label");
+                row.add_suffix(&owner);
                 row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
 
                 let parent = parent.clone();
@@ -512,7 +575,9 @@ fn render_projects(
                 list.append(&row);
             }
         }
-        Err(error) => feedback.set_text(&format!("Search failed: {error}")),
+        Err(error) => {
+            show_status(status, list, feedback, "Search failed", &error);
+        }
     }
 }
 

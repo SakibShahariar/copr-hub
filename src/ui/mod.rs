@@ -98,11 +98,11 @@ pub(crate) fn build_ui(app: &adw::Application) {
     let header = adw::HeaderBar::new();
     header.set_title_widget(Some(&switcher));
 
-    let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    root.append(&header);
-    root.append(&stack);
+    let toolbar = adw::ToolbarView::new();
+    toolbar.add_top_bar(&header);
+    toolbar.set_content(Some(&stack));
 
-    window.set_content(Some(&root));
+    window.set_content(Some(&toolbar));
     window.present();
     start_monitoring(app);
     start_scheduled_backups(app);
