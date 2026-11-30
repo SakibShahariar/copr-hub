@@ -28,24 +28,15 @@ pub(super) fn build_activity_page(
     let refresh = gtk::Button::with_label("Refresh");
     refresh.set_icon_name("view-refresh-symbolic");
 
-    let action_box = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    action_box.set_margin_top(12);
-    action_box.set_margin_bottom(12);
-    action_box.set_margin_start(12);
-    action_box.set_margin_end(12);
-    action_box.set_size_request(220, -1);
-    for action in [&export, &import, &refresh, &clear] {
-        action.set_halign(gtk::Align::Fill);
-        action.add_css_class("flat");
-        action_box.append(action);
-    }
-    let action_popover = gtk::Popover::new();
-    action_popover.set_child(Some(&action_box));
-    let action_menu = gtk::MenuButton::new();
-    action_menu.set_icon_name("view-more-symbolic");
-    action_menu.set_tooltip_text(Some("Activity history actions"));
-    action_menu.add_css_class("flat");
-    action_menu.set_popover(Some(&action_popover));
+    let action_menu = build_action_menu(
+        &[
+            ("Export", "document-save-symbolic", &export),
+            ("Import", "document-open-symbolic", &import),
+            ("Refresh", "view-refresh-symbolic", &refresh),
+            ("Clear history", "edit-delete-symbolic", &clear),
+        ],
+        "Activity history actions",
+    );
 
     heading.append(&title);
     heading.append(&action_menu);

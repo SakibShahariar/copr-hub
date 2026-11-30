@@ -390,6 +390,35 @@ fn add_page(
     page.set_icon_name(Some(icon_name));
 }
 
+pub(super) fn build_action_menu(
+    actions: &[(&str, &str, &gtk::Button)],
+    tooltip: &str,
+) -> gtk::MenuButton {
+    let group = adw::PreferencesGroup::new();
+    for (label, icon_name, button) in actions {
+        let row = adw::ActionRow::builder()
+            .title(*label)
+            .activatable(true)
+            .build();
+        row.add_prefix(&gtk::Image::from_icon_name(icon_name));
+        row.connect_activate({
+            let button = (*button).clone();
+            move |_| {
+                button.activate();
+            }
+        });
+        group.add(&row);
+    }
+    let popover = gtk::Popover::new();
+    popover.set_child(Some(&group));
+    let menu = gtk::MenuButton::new();
+    menu.set_icon_name("view-more-symbolic");
+    menu.set_tooltip_text(Some(tooltip));
+    menu.add_css_class("flat");
+    menu.set_popover(Some(&popover));
+    menu
+}
+
 pub(super) fn compact_description(value: &str, max_chars: usize) -> String {
     let plain = copr::plain_text_description(value);
     let chars: Vec<char> = plain.chars().collect();
