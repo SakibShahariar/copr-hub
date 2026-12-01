@@ -70,6 +70,7 @@ pub fn sanitize_project_description(value: &str) -> String {
 /// Render common Markdown from COPR descriptions as plain text suitable for a
 /// compact row subtitle. Links keep their label, images keep their alt text,
 /// and headings/lists keep their content without the Markdown punctuation.
+#[allow(clippy::while_let_on_iterator)]
 pub fn plain_text_description(value: &str) -> String {
     let mut chars = value.chars().peekable();
     let mut output = String::with_capacity(value.len());
@@ -84,7 +85,7 @@ pub fn plain_text_description(value: &str) -> String {
         }
         if character == ']' {
             if chars.peek() == Some(&'(') {
-                chars.next();
+                let _ = chars.next();
                 let mut depth = 1usize;
                 while let Some(next) = chars.next() {
                     match next {
