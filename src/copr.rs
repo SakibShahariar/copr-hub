@@ -1,5 +1,6 @@
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
+use std::sync::OnceLock;
 use std::thread;
 use std::time::Duration;
 
@@ -248,11 +249,18 @@ pub struct ChrootBuild {
 }
 
 fn client() -> Result<reqwest::blocking::Client, String> {
-    reqwest::blocking::Client::builder()
-        .user_agent(concat!("Copr-Hub/", env!("CARGO_PKG_VERSION")))
-        .timeout(REQUEST_TIMEOUT)
-        .build()
-        .map_err(|error| format!("Could not prepare the network client: {error}"))
+    // Reuse one connection pool across searches, snapshots and monitoring
+    // sweeps instead of renegotiating TLS for every request.
+    static CLIENT: OnceLock<Result<reqwest::blocking::Client, String>> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            reqwest::blocking::Client::builder()
+                .user_agent(concat!("Copr-Hub/", env!("CARGO_PKG_VERSION")))
+                .timeout(REQUEST_TIMEOUT)
+                .build()
+                .map_err(|error| format!("Could not prepare the network client: {error}"))
+        })
+        .clone()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

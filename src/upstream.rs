@@ -191,11 +191,17 @@ struct GitLabLinks {
 }
 
 fn client() -> Result<reqwest::blocking::Client, String> {
-    reqwest::blocking::Client::builder()
-        .user_agent(concat!("Copr-Hub/", env!("CARGO_PKG_VERSION")))
-        .timeout(REQUEST_TIMEOUT)
-        .build()
-        .map_err(|error| format!("Could not prepare upstream release lookup: {error}"))
+    // Share the connection pool between details views and monitoring sweeps.
+    static CLIENT: OnceLock<Result<reqwest::blocking::Client, String>> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            reqwest::blocking::Client::builder()
+                .user_agent(concat!("Copr-Hub/", env!("CARGO_PKG_VERSION")))
+                .timeout(REQUEST_TIMEOUT)
+                .build()
+                .map_err(|error| format!("Could not prepare upstream release lookup: {error}"))
+        })
+        .clone()
 }
 
 const MAX_RETRY_AFTER_SECS: u64 = 30;
