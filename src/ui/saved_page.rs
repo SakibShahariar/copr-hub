@@ -140,16 +140,33 @@ pub(super) fn build_saved_page(
         "Choose how long without a reported build activity marks a project as stale.",
     ));
 
+    let freshness_save_source: Rc<RefCell<Option<gtk::glib::source::SourceId>>> =
+        Rc::new(RefCell::new(None));
     freshness_days.connect_value_changed({
         let feedback = feedback.clone();
         let freshness_days = freshness_days.clone();
+        let save_source = freshness_save_source.clone();
         move |_| {
-            let mut config = monitoring::load_config();
-            config.freshness_threshold_days = freshness_days.value_as_int().clamp(7, 3650) as u32;
-            match monitoring::save_config(&config) {
-                Ok(()) => feedback.set_text(&format!("Project freshness threshold set to {} days. New health observations will use this threshold.", config.freshness_threshold_days)),
-                Err(error) => feedback.set_text(&format!("Could not save freshness threshold: {error}")),
+            let days = freshness_days.value_as_int().clamp(7, 3650) as u32;
+            if let Some(source) = save_source.borrow_mut().take() {
+                source.remove();
             }
+            let feedback = feedback.clone();
+            let timer_source = save_source.clone();
+            let source = gtk::glib::timeout_add_local(
+                std::time::Duration::from_millis(500),
+                move || {
+                    *timer_source.borrow_mut() = None;
+                    let mut config = monitoring::load_config();
+                    config.freshness_threshold_days = days;
+                    match monitoring::save_config(&config) {
+                        Ok(()) => feedback.set_text(&format!("Project freshness threshold set to {days} days. New health observations will use this threshold.")),
+                        Err(error) => feedback.set_text(&format!("Could not save freshness threshold: {error}")),
+                    }
+                    gtk::glib::ControlFlow::Break
+                },
+            );
+            *save_source.borrow_mut() = Some(source);
         }
     });
 
@@ -205,6 +222,7 @@ pub(super) fn build_saved_page(
         }
     });
 
+    let refresh_generation = Rc::new(RefCell::new(0u64));
     let list = gtk::ListBox::new();
     list.set_vexpand(true);
     list.set_height_request(420);
@@ -274,6 +292,7 @@ pub(super) fn build_saved_page(
         }
     });
     import.connect_clicked({
+        let generation = refresh_generation.clone();
         let navigation = navigation.clone();
         let status = status.clone();
         let parent = parent.clone();
@@ -290,6 +309,7 @@ pub(super) fn build_saved_page(
                 Some("Cancel"),
             );
             dialog.connect_response({
+                let generation = generation.clone();
                 let navigation = navigation.clone();
                 let status = status.clone();
                 let parent = parent.clone();
@@ -328,6 +348,7 @@ pub(super) fn build_saved_page(
                                     confirmation.connect_response(
                                         Some("import"),
                                         {
+                                            let generation = generation.clone();
                                             let navigation = navigation.clone();
                                             let status = status.clone();
                                             let parent = parent.clone();
@@ -338,6 +359,7 @@ pub(super) fn build_saved_page(
                                             move |confirmation, _response| {
                                                 confirmation.close();
                                                 feedback.set_text("Importing saved projects…");
+                                                let generation = generation.clone();
                                                 let navigation = navigation.clone();
                                                 let status = status.clone();
                                                 let parent = parent.clone();
@@ -359,6 +381,7 @@ pub(super) fn build_saved_page(
                                                                 &status,
                                                                 &list,
                                                                 &feedback,
+                                                                &generation,
                                                             );
                                                             feedback.set_text(&format!(
                                                                 "Imported {added} new project(s); existing saved projects were preserved."
@@ -401,15 +424,26 @@ pub(super) fn build_saved_page(
         move |_| show_compare_picker(&parent)
     });
     refresh.connect_clicked({
+        let generation = refresh_generation.clone();
         let navigation = navigation.clone();
         let status = status.clone();
         let parent = parent.clone();
         let list = list.clone();
         let feedback = feedback.clone();
-        move |_| refresh_saved_projects(&parent, &navigation, &status, &list, &feedback)
+        move |_| {
+            refresh_saved_projects(&parent, &navigation, &status, &list, &feedback, &generation)
+        }
     });
-    refresh_saved_projects(parent, navigation, &status, &list, &feedback);
+    refresh_saved_projects(
+        parent,
+        navigation,
+        &status,
+        &list,
+        &feedback,
+        &refresh_generation,
+    );
     stack.connect_visible_child_name_notify({
+        let generation = refresh_generation.clone();
         let navigation = navigation.clone();
         let status = status.clone();
         let parent = parent.clone();
@@ -418,7 +452,14 @@ pub(super) fn build_saved_page(
         let stack = stack.clone();
         move |_| {
             if stack.visible_child_name().as_deref() == Some("saved") {
-                refresh_saved_projects(&parent, &navigation, &status, &list, &feedback);
+                refresh_saved_projects(
+                    &parent,
+                    &navigation,
+                    &status,
+                    &list,
+                    &feedback,
+                    &generation,
+                );
             }
         }
     });
@@ -727,56 +768,117 @@ fn refresh_saved_projects(
     status: &adw::StatusPage,
     list: &gtk::ListBox,
     feedback: &gtk::Label,
+    generation: &Rc<RefCell<u64>>,
 ) {
+    let request_id = {
+        let mut generation = generation.borrow_mut();
+        *generation = generation.wrapping_add(1);
+        *generation
+    };
+    show_status(
+        status,
+        list,
+        feedback,
+        "starred-symbolic",
+        "Loading saved projects",
+        "Reading the local saved-project list…",
+    );
     clear_list_box(list);
-    match favorites::load() {
-        Ok(projects) if projects.is_empty() => {
-            show_status(
-                status,
-                list,
-                feedback,
-                "starred-symbolic",
-                "No saved projects yet",
-                "Explore projects in Discover and save the ones you want to monitor here.",
-            );
-        }
-        Ok(projects) => {
-            show_content(status, list, feedback);
-            feedback.set_text(&format!(
-                "{} saved project(s). Select Check health on a project to inspect its latest COPR build status.",
-                projects.len()
-            ));
-            for project in projects {
-                let description = compact_description(
-                    project.description.as_deref().unwrap_or("No description"),
-                    140,
-                );
-                let row = adw::ActionRow::builder()
-                    .title(project.name.as_str())
-                    .subtitle(format!("@{} · {}", project.owner, description))
-                    .subtitle_lines(2)
-                    .activatable(true)
-                    .build();
-                row.set_widget_name(&format!(
-                    "{} {} {}",
-                    project.name,
-                    project.owner,
-                    project.description.as_deref().unwrap_or("")
-                ));
-                row.add_prefix(&gtk::Image::from_icon_name("starred-symbolic"));
-                row.connect_activated({
-                    let navigation = navigation.clone();
-                    let project = project.clone();
-                    move |_| show_project_details(&navigation, &project)
-                });
 
-                let health = gtk::Button::with_label("Check health");
-                health.set_tooltip_text(Some(
-                    "Fetch current build status and target health from COPR",
-                ));
-                health.set_valign(gtk::Align::Center);
-                health.add_css_class("flat");
-                health.connect_clicked({
+    let parent = parent.clone();
+    let navigation = navigation.clone();
+    let status = status.clone();
+    let list = list.clone();
+    let feedback = feedback.clone();
+    let generation = generation.clone();
+    gtk::glib::MainContext::default().spawn_local(async move {
+        let result = gtk::gio::spawn_blocking(favorites::load).await;
+        if *generation.borrow() != request_id {
+            return;
+        }
+        match result {
+            Ok(Ok(projects)) if projects.is_empty() => {
+                show_status(
+                    &status,
+                    &list,
+                    &feedback,
+                    "starred-symbolic",
+                    "No saved projects yet",
+                    "Explore projects in Discover and save the ones you want to monitor here.",
+                );
+            }
+            Ok(Ok(projects)) => {
+                render_saved_projects(&navigation, &status, &list, &feedback, projects);
+            }
+            Ok(Err(error)) => {
+                show_content(&status, &list, &feedback);
+                feedback.set_text(&format!("Could not load saved projects: {error}"));
+                add_saved_recovery_action(
+                    &parent,
+                    &navigation,
+                    &status,
+                    &list,
+                    &feedback,
+                    &generation,
+                );
+            }
+            Err(_) => {
+                show_status(
+                    &status,
+                    &list,
+                    &feedback,
+                    "dialog-error-symbolic",
+                    "Could not load saved projects",
+                    "The background read failed unexpectedly.",
+                );
+            }
+        }
+    });
+}
+
+fn render_saved_projects(
+    navigation: &adw::NavigationView,
+    status: &adw::StatusPage,
+    list: &gtk::ListBox,
+    feedback: &gtk::Label,
+    projects: Vec<copr::CoprProject>,
+) {
+    show_content(status, list, feedback);
+    feedback.set_text(&format!(
+        "{} saved project(s). Select Check health on a project to inspect its latest COPR build status.",
+        projects.len()
+    ));
+    for project in projects {
+        let description = compact_description(
+            project.description.as_deref().unwrap_or("No description"),
+            140,
+        );
+        let row = adw::ActionRow::builder()
+            .title(project.name.as_str())
+            .subtitle(format!("@{} · {}", project.owner, description))
+            .subtitle_lines(2)
+            .activatable(true)
+            .build();
+        row.set_widget_name(&format!(
+            "{} {} {}",
+            project.name,
+            project.owner,
+            project.description.as_deref().unwrap_or("")
+        ));
+        row.add_prefix(&gtk::Image::from_icon_name("starred-symbolic"));
+        row.connect_activated({
+            let navigation = navigation.clone();
+            let project = project.clone();
+            move |_| show_project_details(&navigation, &project)
+        });
+
+        let health = gtk::Button::with_label("Check health");
+        health.set_tooltip_text(Some(
+            "Fetch current build status and target health from COPR",
+        ));
+        health.set_valign(gtk::Align::Center);
+        health.add_css_class("flat");
+        health.connect_clicked({
                     let row = row.clone();
                     let feedback = feedback.clone();
                     let owner = project.owner.clone();
@@ -858,16 +960,9 @@ fn refresh_saved_projects(
                         });
                     }
                 });
-                row.add_suffix(&health);
-                row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
-                list.append(&row);
-            }
-        }
-        Err(error) => {
-            show_content(status, list, feedback);
-            feedback.set_text(&error);
-            add_saved_recovery_action(parent, navigation, status, list, feedback);
-        }
+        row.add_suffix(&health);
+        row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+        list.append(&row);
     }
 }
 
@@ -877,11 +972,13 @@ fn add_saved_recovery_action(
     status: &adw::StatusPage,
     list: &gtk::ListBox,
     feedback: &gtk::Label,
+    generation: &Rc<RefCell<u64>>,
 ) {
     let recover = gtk::Button::with_label("Preserve damaged saved data and start fresh…");
     recover.set_halign(gtk::Align::Start);
     recover.add_css_class("destructive-action");
     recover.connect_clicked({
+        let generation = generation.clone();
         let navigation = navigation.clone();
         let status = status.clone();
         let parent = parent.clone();
@@ -905,6 +1002,7 @@ fn add_saved_recovery_action(
             dialog.connect_response(
                 Some("recover"),
                 {
+                    let generation = generation.clone();
                     let navigation = navigation.clone();
                     let status = status.clone();
                     let parent = parent.clone();
@@ -915,6 +1013,7 @@ fn add_saved_recovery_action(
                         dialog.close();
                         button.set_sensitive(false);
                         feedback.set_text("Preserving damaged saved-project data…");
+                        let generation = generation.clone();
                         let navigation = navigation.clone();
                         let status = status.clone();
                         let parent = parent.clone();
@@ -932,6 +1031,7 @@ fn add_saved_recovery_action(
                                         &status,
                                         &list,
                                         &feedback,
+                                        &generation,
                                     );
                                     feedback.set_visible(true);
                                     feedback.set_text(&format!(
