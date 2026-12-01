@@ -228,17 +228,25 @@ pub(super) fn build_saved_page(
     list.set_height_request(420);
     list.set_selection_mode(gtk::SelectionMode::None);
     list.add_css_class("boxed-list");
+    let filter_query = Rc::new(RefCell::new(String::new()));
     list.set_filter_func({
-        let filter = filter.clone();
+        let query = filter_query.clone();
         move |row| {
-            let query = filter.text().trim().to_ascii_lowercase();
-            let name = row.widget_name().to_ascii_lowercase();
-            query.is_empty() || name.contains(&query)
+            let query = query.borrow();
+            query.is_empty()
+                || row
+                    .widget_name()
+                    .to_ascii_lowercase()
+                    .contains(query.as_str())
         }
     });
     filter.connect_search_changed({
+        let query = filter_query.clone();
         let list = list.clone();
-        move |_| list.invalidate_filter()
+        move |entry| {
+            *query.borrow_mut() = entry.text().trim().to_ascii_lowercase();
+            list.invalidate_filter();
+        }
     });
     content.append(&list);
 

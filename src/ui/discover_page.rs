@@ -103,16 +103,25 @@ pub(super) fn build_discover_page(
     results.set_selection_mode(gtk::SelectionMode::None);
     results.add_css_class("boxed-list");
     results.set_visible(false);
+    let filter_query = Rc::new(RefCell::new(String::new()));
     results.set_filter_func({
-        let result_filter = result_filter.clone();
+        let query = filter_query.clone();
         move |row| {
-            let query = result_filter.text().trim().to_ascii_lowercase();
-            query.is_empty() || row.widget_name().to_ascii_lowercase().contains(&query)
+            let query = query.borrow();
+            query.is_empty()
+                || row
+                    .widget_name()
+                    .to_ascii_lowercase()
+                    .contains(query.as_str())
         }
     });
     result_filter.connect_search_changed({
+        let query = filter_query.clone();
         let results = results.clone();
-        move |_| results.invalidate_filter()
+        move |entry| {
+            *query.borrow_mut() = entry.text().trim().to_ascii_lowercase();
+            results.invalidate_filter();
+        }
     });
     content.append(&results);
 

@@ -1,5 +1,47 @@
 use super::*;
 
+struct ActivityFilterState {
+    query: String,
+    category: String,
+    range: String,
+    now: u64,
+}
+
+fn category_name(selected: u32) -> &'static str {
+    match selected {
+        1 => "Projects",
+        2 => "Packages",
+        3 => "Repositories",
+        4 => "Other",
+        _ => "All",
+    }
+}
+
+fn time_range_name(selected: u32) -> &'static str {
+    match selected {
+        1 => "Past 24 hours",
+        2 => "Past 7 days",
+        3 => "Past 30 days",
+        _ => "Any time",
+    }
+}
+
+fn update_activity_filter(
+    state: &Rc<RefCell<ActivityFilterState>>,
+    filter: &gtk::SearchEntry,
+    category: &gtk::DropDown,
+    time_range: &gtk::DropDown,
+) {
+    let mut state = state.borrow_mut();
+    state.query = filter.text().trim().to_lowercase();
+    state.category = category_name(category.selected()).to_string();
+    state.range = time_range_name(time_range.selected()).to_string();
+    state.now = gtk::glib::DateTime::now_utc()
+        .map(|date_time| date_time.to_unix())
+        .unwrap_or_default()
+        .max(0) as u64;
+}
+
 pub(super) fn build_activity_page(
     parent: &adw::ApplicationWindow,
     stack: &adw::ViewStack,
@@ -131,26 +173,17 @@ pub(super) fn build_activity_page(
     let refresh_generation = Rc::new(RefCell::new(0u64));
     list.set_selection_mode(gtk::SelectionMode::None);
     list.add_css_class("boxed-list");
+    let filter_state = Rc::new(RefCell::new(ActivityFilterState {
+        query: String::new(),
+        category: "All".to_string(),
+        range: "Any time".to_string(),
+        now: 0,
+    }));
+    update_activity_filter(&filter_state, &filter, &category, &time_range);
     list.set_filter_func({
-        let filter = filter.clone();
-        let category = category.clone();
-        let time_range = time_range.clone();
+        let state = filter_state.clone();
         move |row| {
-            let query = filter.text().trim().to_lowercase();
-            let category_name = match category.selected() {
-                1 => "Projects",
-                2 => "Packages",
-                3 => "Repositories",
-                4 => "Other",
-                _ => "All",
-            }
-            .to_string();
-            let range = match time_range.selected() {
-                1 => "Past 24 hours",
-                2 => "Past 7 days",
-                3 => "Past 30 days",
-                _ => "Any time",
-            };
+            let state = state.borrow();
             let metadata = row.widget_name().to_lowercase();
             let mut parts = metadata.splitn(3, '|');
             let row_category = parts.next().unwrap_or_default();
@@ -159,26 +192,42 @@ pub(super) fn build_activity_page(
                 .and_then(|value| value.parse::<u64>().ok())
                 .unwrap_or(0);
             let searchable = parts.next().unwrap_or_default();
-            let now = gtk::glib::DateTime::now_utc()
-                .map(|date_time| date_time.to_unix())
-                .unwrap_or_default()
-                .max(0) as u64;
-            (query.is_empty() || searchable.contains(&query))
-                && (category_name == "All" || row_category == category_name.to_lowercase())
-                && activity::matches_time_range(timestamp, range, now)
+            (state.query.is_empty() || searchable.contains(&state.query))
+                && (state.category == "All" || row_category == state.category.to_ascii_lowercase())
+                && activity::matches_time_range(timestamp, &state.range, state.now)
         }
     });
     filter.connect_search_changed({
+        let state = filter_state.clone();
+        let category = category.clone();
+        let time_range = time_range.clone();
         let list = list.clone();
-        move |_| list.invalidate_filter()
+        move |entry| {
+            update_activity_filter(&state, entry, &category, &time_range);
+            list.invalidate_filter();
+        }
     });
     category.connect_selected_notify({
+        let state = filter_state.clone();
+        let filter = filter.clone();
+        let category = category.clone();
+        let time_range = time_range.clone();
         let list = list.clone();
-        move |_| list.invalidate_filter()
+        move |_| {
+            update_activity_filter(&state, &filter, &category, &time_range);
+            list.invalidate_filter();
+        }
     });
     time_range.connect_selected_notify({
+        let state = filter_state.clone();
+        let filter = filter.clone();
+        let category = category.clone();
+        let time_range = time_range.clone();
         let list = list.clone();
-        move |_| list.invalidate_filter()
+        move |_| {
+            update_activity_filter(&state, &filter, &category, &time_range);
+            list.invalidate_filter();
+        }
     });
     content.append(&list);
 
@@ -191,21 +240,8 @@ pub(super) fn build_activity_page(
         let export_button = export.clone();
         move |_| {
             let query = filter.text().to_string();
-            let category_name = match category.selected() {
-                1 => "Projects",
-                2 => "Packages",
-                3 => "Repositories",
-                4 => "Other",
-                _ => "All",
-            }
-            .to_string();
-            let range = match time_range.selected() {
-                1 => "Past 24 hours",
-                2 => "Past 7 days",
-                3 => "Past 30 days",
-                _ => "Any time",
-            }
-            .to_string();
+            let category_name = category_name(category.selected()).to_string();
+            let range = time_range_name(time_range.selected()).to_string();
             let dialog = gtk::FileChooserNative::new(
                 Some("Export activity history"),
                 Some(&parent),
@@ -522,6 +558,26 @@ fn refresh_activity(
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{category_name, time_range_name};
+
+    #[test]
+    fn filter_labels_match_dropdown_indices() {
+        assert_eq!(category_name(0), "All");
+        assert_eq!(category_name(1), "Projects");
+        assert_eq!(category_name(2), "Packages");
+        assert_eq!(category_name(3), "Repositories");
+        assert_eq!(category_name(4), "Other");
+        assert_eq!(category_name(99), "All");
+        assert_eq!(time_range_name(0), "Any time");
+        assert_eq!(time_range_name(1), "Past 24 hours");
+        assert_eq!(time_range_name(2), "Past 7 days");
+        assert_eq!(time_range_name(3), "Past 30 days");
+        assert_eq!(time_range_name(99), "Any time");
+    }
 }
 
 fn add_activity_recovery_action(
