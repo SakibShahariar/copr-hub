@@ -560,26 +560,6 @@ fn refresh_activity(
     });
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{category_name, time_range_name};
-
-    #[test]
-    fn filter_labels_match_dropdown_indices() {
-        assert_eq!(category_name(0), "All");
-        assert_eq!(category_name(1), "Projects");
-        assert_eq!(category_name(2), "Packages");
-        assert_eq!(category_name(3), "Repositories");
-        assert_eq!(category_name(4), "Other");
-        assert_eq!(category_name(99), "All");
-        assert_eq!(time_range_name(0), "Any time");
-        assert_eq!(time_range_name(1), "Past 24 hours");
-        assert_eq!(time_range_name(2), "Past 7 days");
-        assert_eq!(time_range_name(3), "Past 30 days");
-        assert_eq!(time_range_name(99), "Any time");
-    }
-}
-
 fn add_activity_recovery_action(
     status: &adw::StatusPage,
     list: &gtk::ListBox,
@@ -647,4 +627,24 @@ fn add_activity_recovery_action(
         }
     });
     list.append(&recover);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{category_name, time_range_name};
+
+    #[test]
+    fn filter_labels_match_dropdown_indices() {
+        assert_eq!(category_name(0), "All");
+        assert_eq!(category_name(1), "Projects");
+        assert_eq!(category_name(2), "Packages");
+        assert_eq!(category_name(3), "Repositories");
+        assert_eq!(category_name(4), "Other");
+        assert_eq!(category_name(99), "All");
+        assert_eq!(time_range_name(0), "Any time");
+        assert_eq!(time_range_name(1), "Past 24 hours");
+        assert_eq!(time_range_name(2), "Past 7 days");
+        assert_eq!(time_range_name(3), "Past 30 days");
+        assert_eq!(time_range_name(99), "Any time");
+    }
 }
