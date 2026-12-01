@@ -213,7 +213,12 @@ pub(super) fn build_discover_page(
                     Ok(projects) => format!("{} result(s)", projects.len()),
                     Err(error) => format!("Failed: {error}"),
                 };
-                let activity_result = activity::record("Project search", &activity_query, &summary);
+                let activity_result = super::record_activity(
+                    "Project search".to_string(),
+                    activity_query.clone(),
+                    summary,
+                )
+                .await;
                 if response.is_ok() {
                     *latest_response.borrow_mut() = Some(response.clone());
                 }

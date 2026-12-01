@@ -871,11 +871,12 @@ fn show_repository_toggle_dialog(
                 .await;
                 match result {
                     Ok(Ok(())) => {
-                        let notice = activity::record(
-                            "Repository configuration",
-                            &activity_repository_id,
-                            &format!("Repository {action_past}"),
+                        let notice = super::record_activity(
+                            "Repository configuration".to_string(),
+                            activity_repository_id.clone(),
+                            format!("Repository {action_past}"),
                         )
+                        .await
                         .err()
                         .map(|error| format!("Activity history could not be saved: {error}"));
                         refresh_repositories_with_notice(
@@ -960,11 +961,12 @@ fn confirm_repository_removal(
                 .await;
                 match result {
                     Ok(Ok(())) => {
-                        let notice = activity::record(
-                            "Repository configuration",
-                            &activity_repository_id,
-                            "Repository removed",
+                        let notice = super::record_activity(
+                            "Repository configuration".to_string(),
+                            activity_repository_id.clone(),
+                            "Repository removed".to_string(),
                         )
+                        .await
                         .err()
                         .map(|error| format!("Activity history could not be saved: {error}"));
                         refresh_repositories_with_notice(

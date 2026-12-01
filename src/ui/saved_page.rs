@@ -836,11 +836,12 @@ fn refresh_saved_projects(
                                         "Health checked for {}/{}: {} failed target(s) reported. Build status is informational, not a security assessment.",
                                         name, owner, failed
                                     ));
-                                    let _ = activity::record(
-                                        "Project health check",
-                                        &format!("{activity_owner}/{activity_name}"),
-                                        &format!("{} package(s); {failed} failed target(s)", monitor.packages.len()),
-                                    );
+                                    let _ = super::record_activity(
+                                        "Project health check".to_string(),
+                                        format!("{activity_owner}/{activity_name}"),
+                                        format!("{} package(s); {failed} failed target(s)", monitor.packages.len()),
+                                    )
+                                    .await;
                                 }
                                 Ok(Err(error)) => {
                                     row.set_subtitle(&format!("Health check failed: {error}"));

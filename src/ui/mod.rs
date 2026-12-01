@@ -396,6 +396,16 @@ fn add_page(
     page.set_icon_name(Some(icon_name));
 }
 
+pub(super) async fn record_activity(
+    action: String,
+    target: String,
+    summary: String,
+) -> Result<(), String> {
+    gtk::gio::spawn_blocking(move || activity::record(&action, &target, &summary))
+        .await
+        .unwrap_or_else(|_| Err("The background activity task failed unexpectedly.".to_string()))
+}
+
 pub(super) fn build_action_menu(
     actions: &[(&str, &str, &gtk::Button)],
     tooltip: &str,

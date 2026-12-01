@@ -1438,11 +1438,13 @@ pub(super) fn confirm_package_operation<F: Fn() + Clone + 'static>(
                         Ok(Ok(())) => {
                             action_button.set_sensitive(true);
                             let action_past = if install { "installed" } else { "removed" };
-                            match activity::record(
-                                "Package operation",
-                                &operation_name,
-                                &format!("Package {action_past} successfully"),
-                            ) {
+                            match super::record_activity(
+                                "Package operation".to_string(),
+                                operation_name.clone(),
+                                format!("Package {action_past} successfully"),
+                            )
+                            .await
+                            {
                                 Ok(()) => feedback.set_text(&format!("Package {action_past} successfully.")),
                                 Err(error) => feedback.set_text(&format!(
                                     "Package {action_past} successfully, but activity history could not be saved: {error}"
