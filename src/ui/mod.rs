@@ -437,16 +437,12 @@ pub(super) fn build_action_menu(
 
 pub(super) fn compact_description(value: &str, max_chars: usize) -> String {
     let plain = copr::plain_text_description(value);
-    let chars: Vec<char> = plain.chars().collect();
-    if chars.len() <= max_chars {
+    if plain.chars().count() <= max_chars {
         return plain;
     }
-    let boundary = chars[..max_chars]
-        .iter()
-        .rposition(|character| character.is_whitespace())
-        .unwrap_or(max_chars);
-    let text: String = chars[..boundary].iter().collect();
-    format!("{}…", text.trim_end())
+    let prefix: String = plain.chars().take(max_chars).collect();
+    let boundary = prefix.rfind(char::is_whitespace).unwrap_or(prefix.len());
+    format!("{}…", prefix[..boundary].trim_end())
 }
 
 pub(super) fn show_status(

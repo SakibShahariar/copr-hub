@@ -700,4 +700,13 @@ mod tests {
         assert_eq!(project_relevance(&typo, "zen"), (6, 0));
         assert_eq!(project_relevance(&exact, "zena"), (0, 0));
     }
+
+    #[test]
+    fn compact_description_truncates_on_unicode_character_boundaries() {
+        let description = format!("{} فارسی 👩‍💻", "word ".repeat(30));
+        let preview = compact_description(&description, 20);
+        assert!(preview.ends_with('…'));
+        assert!(preview.chars().count() <= 21);
+        assert!(preview.is_char_boundary(preview.len()));
+    }
 }

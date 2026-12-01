@@ -71,48 +71,43 @@ pub fn sanitize_project_description(value: &str) -> String {
 /// compact row subtitle. Links keep their label, images keep their alt text,
 /// and headings/lists keep their content without the Markdown punctuation.
 pub fn plain_text_description(value: &str) -> String {
-    let chars: Vec<char> = value.chars().collect();
+    let mut chars = value.chars().peekable();
     let mut output = String::with_capacity(value.len());
-    let mut index = 0;
+    let mut line_start = true;
 
-    while index < chars.len() {
-        let character = chars[index];
-        if character == '!' && chars.get(index + 1) == Some(&'[') {
-            index += 1;
+    while let Some(character) = chars.next() {
+        if character == '!' && chars.peek() == Some(&'[') {
             continue;
         }
         if matches!(character, '[' | '`') {
-            index += 1;
             continue;
         }
         if character == ']' {
-            if chars.get(index + 1) == Some(&'(') {
-                index += 2;
+            if chars.peek() == Some(&'(') {
+                chars.next();
                 let mut depth = 1usize;
-                while index < chars.len() && depth > 0 {
-                    match chars[index] {
+                while let Some(next) = chars.next() {
+                    match next {
                         '(' => depth += 1,
                         ')' => depth -= 1,
                         _ => {}
                     }
-                    index += 1;
+                    if depth == 0 {
+                        break;
+                    }
                 }
-            } else {
-                index += 1;
             }
+            line_start = false;
             continue;
         }
         if matches!(character, '#' | '>' | '*' | '-' | '+')
-            && chars
-                .get(index + 1)
-                .is_some_and(|next| next.is_whitespace())
-            && (output.is_empty() || output.ends_with('\n'))
+            && chars.peek().is_some_and(|next| next.is_whitespace())
+            && line_start
         {
-            index += 1;
             continue;
         }
         output.push(character);
-        index += 1;
+        line_start = character == '\n';
     }
 
     output.split_whitespace().collect::<Vec<_>>().join(" ")
