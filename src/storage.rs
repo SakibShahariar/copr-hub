@@ -41,6 +41,33 @@ pub fn preserve_corrupt_file(path: &Path) -> io::Result<std::path::PathBuf> {
     }
 }
 
+/// Describe the likely cause of a failed write in actionable terms so a
+/// save failure can be told apart as a permissions problem, a full disk, a
+/// read-only filesystem, or a missing folder instead of one generic error.
+fn write_error_guidance(error: &io::Error) -> String {
+    match error.kind() {
+        io::ErrorKind::PermissionDenied => {
+            "permission was denied; check that the destination folder is writable by your user account".to_string()
+        }
+        io::ErrorKind::StorageFull => {
+            "the disk is full; free some space and try again".to_string()
+        }
+        io::ErrorKind::ReadOnlyFilesystem => "the filesystem is read-only".to_string(),
+        io::ErrorKind::NotFound => "the destination folder does not exist".to_string(),
+        _ => error.to_string(),
+    }
+}
+
+/// Attach the failing stage and the likely cause to an atomic-write error,
+/// preserving the original error kind for callers that match on it.
+fn contextual_write_error(stage: &str, error: io::Error) -> io::Error {
+    let guidance = write_error_guidance(&error);
+    io::Error::new(
+        error.kind(),
+        format!("atomic save failed while {stage}: {guidance}"),
+    )
+}
+
 /// Replace a file atomically using a private temporary file.
 ///
 /// User data files are created with owner-only permissions so that activity
@@ -76,7 +103,12 @@ pub fn atomic_write(path: &Path, contents: &[u8]) -> io::Result<()> {
                 break file;
             }
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(error) => return Err(error),
+            Err(error) => {
+                return Err(contextual_write_error(
+                    "creating a temporary file in the destination folder",
+                    error,
+                ))
+            }
         }
     };
 
@@ -87,17 +119,22 @@ pub fn atomic_write(path: &Path, contents: &[u8]) -> io::Result<()> {
 
     if let Err(error) = write_result {
         let _ = fs::remove_file(&temporary_path);
-        return Err(error);
+        return Err(contextual_write_error("writing the new contents", error));
     }
 
     if let Err(error) = fs::rename(&temporary_path, path) {
         let _ = fs::remove_file(&temporary_path);
-        return Err(error);
+        return Err(contextual_write_error(
+            "replacing the destination file",
+            error,
+        ));
     }
 
     // Persist the directory entry update as well as the file contents so a
     // successful return is less likely to be lost after an abrupt power loss.
-    fs::File::open(parent)?.sync_all()?;
+    fs::File::open(parent)
+        .and_then(|directory| directory.sync_all())
+        .map_err(|error| contextual_write_error("syncing the destination folder", error))?;
 
     Ok(())
 }
@@ -220,5 +257,32 @@ mod tests {
             atomic_write(Path::new(""), b"data").unwrap_err().kind(),
             io::ErrorKind::InvalidInput
         );
+    }
+
+    #[test]
+    fn write_error_guidance_distinguishes_common_causes() {
+        let permission = io::Error::from(io::ErrorKind::PermissionDenied);
+        assert!(write_error_guidance(&permission).contains("permission was denied"));
+        let full = io::Error::from(io::ErrorKind::StorageFull);
+        assert!(write_error_guidance(&full).contains("disk is full"));
+        let read_only = io::Error::from(io::ErrorKind::ReadOnlyFilesystem);
+        assert!(write_error_guidance(&read_only).contains("read-only"));
+        let missing = io::Error::from(io::ErrorKind::NotFound);
+        assert!(write_error_guidance(&missing).contains("does not exist"));
+        let other = io::Error::new(io::ErrorKind::Other, "unusual failure");
+        assert!(write_error_guidance(&other).contains("unusual failure"));
+    }
+
+    #[test]
+    fn write_failures_name_the_stage_and_likely_cause() {
+        let directory = test_directory("missing-parent").join("not-created");
+        let path = directory.join("data.json");
+
+        let error = atomic_write(&path, b"data").unwrap_err();
+
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+        let message = error.to_string();
+        assert!(message.contains("creating a temporary file"), "{message}");
+        assert!(message.contains("does not exist"), "{message}");
     }
 }
