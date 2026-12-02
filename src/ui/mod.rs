@@ -292,45 +292,79 @@ fn check_saved_projects() -> Vec<(String, String, String)> {
         return Vec::new();
     };
     let observations = upstream::monitoring_cache_batch(|| {
-        let mut observations = Vec::new();
-        for project in projects {
-            let (monitor, history) =
-                match copr::fetch_project_monitor_with_history(&project.owner, &project.name) {
-                    Ok(result) => result,
-                    Err(error) if copr::should_stop_monitoring_scan(&error) => {
-                        // Network failures, rate limits, and service outages affect the
-                        // whole scan. Avoid repeating the same failing request per project.
-                        eprintln!("Stopping COPR monitoring scan: {error}");
-                        break;
-                    }
-                    Err(error) => {
-                        // A project-specific failure (for example, a missing project or
-                        // permission error) should not prevent checks for later projects.
-                        eprintln!(
-                            "Skipping COPR monitoring for @{} / {}: {error}",
-                            project.owner, project.name
-                        );
-                        continue;
-                    }
-                };
-            let release = project.homepage.as_deref().and_then(|homepage| {
-                upstream::latest_release_for_monitoring_batch(homepage)
-                    .ok()
-                    .flatten()
-            });
-            let cached_release = release
-                .as_ref()
-                .filter(|release| !release.stale_cache)
-                .cloned();
-            let _ =
-                snapshots::save_monitoring_data(&project, monitor.clone(), history, cached_release);
-            observations.push(monitoring::MonitoringObservation {
-                project,
-                monitor,
-                release,
-            });
-        }
+        const MAX_WORKERS: usize = 3;
+        let total = projects.len();
+        let slots: Vec<std::sync::Mutex<Option<monitoring::MonitoringObservation>>> =
+            (0..total).map(|_| std::sync::Mutex::new(None)).collect();
+        let projects = std::sync::Arc::new(projects);
+        let slots = std::sync::Arc::new(slots);
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
 
+        std::thread::scope(|scope| {
+            for worker in 0..total.min(MAX_WORKERS) {
+                let projects = std::sync::Arc::clone(&projects);
+                let slots = std::sync::Arc::clone(&slots);
+                let stop = std::sync::Arc::clone(&stop);
+                scope.spawn(move || {
+                    for index in (worker..total).step_by(MAX_WORKERS) {
+                        if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                            break;
+                        }
+                        let project = &projects[index];
+                        let (monitor, history) = match copr::fetch_project_monitor_with_history(
+                            &project.owner,
+                            &project.name,
+                        ) {
+                            Ok(result) => result,
+                            Err(error) if copr::should_stop_monitoring_scan(&error) => {
+                                // Network failures, rate limits, and service outages affect
+                                // the whole scan. Stop remaining workers rather than
+                                // hammering the service for every saved project.
+                                eprintln!("Stopping COPR monitoring scan: {error}");
+                                stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                                break;
+                            }
+                            Err(error) => {
+                                // A project-specific failure should not prevent checks
+                                // for later projects.
+                                eprintln!(
+                                    "Skipping COPR monitoring for @{} / {}: {error}",
+                                    project.owner, project.name
+                                );
+                                continue;
+                            }
+                        };
+                        let release = project.homepage.as_deref().and_then(|homepage| {
+                            upstream::latest_release_for_monitoring_batch(homepage)
+                                .ok()
+                                .flatten()
+                        });
+                        let cached_release = release
+                            .as_ref()
+                            .filter(|release| !release.stale_cache)
+                            .cloned();
+                        let _ = snapshots::save_monitoring_data(
+                            project,
+                            monitor.clone(),
+                            history,
+                            cached_release,
+                        );
+                        if let Ok(mut slot) = slots[index].lock() {
+                            *slot = Some(monitoring::MonitoringObservation {
+                                project: project.clone(),
+                                monitor,
+                                release,
+                            });
+                        }
+                    }
+                });
+            }
+        });
+
+        let observations: Vec<monitoring::MonitoringObservation> = slots
+            .iter()
+            .filter_map(|slot| slot.lock().ok().and_then(|slot| slot.clone()))
+            .collect();
         observations
     });
     let recorded = match monitoring::record_observations(&observations) {

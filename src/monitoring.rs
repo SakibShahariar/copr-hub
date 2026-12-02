@@ -375,6 +375,7 @@ fn record_activity_change(project: &copr::CoprProject, summary: &str) {
 }
 
 /// One successfully fetched project observation for a monitoring cycle.
+#[derive(Clone)]
 pub struct MonitoringObservation {
     pub project: copr::CoprProject,
     pub monitor: copr::ProjectMonitor,
