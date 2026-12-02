@@ -5,10 +5,12 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
-const MAX_BACKUP_BYTES: usize = 5 * 1024 * 1024;
-const MAX_IMPORTED_PROJECTS: usize = 5_000;
 const MAX_SAVED_PROJECTS: usize = 10_000;
 const MAX_SAVED_FILE_BYTES: u64 = 10 * 1024 * 1024;
+// Import limits are the saved-list limits: a backup the app itself could
+// have written must never be rejected as too large on import.
+const MAX_IMPORTED_PROJECTS: usize = MAX_SAVED_PROJECTS;
+const MAX_BACKUP_BYTES: usize = MAX_SAVED_FILE_BYTES as usize;
 
 type SavedKeys = HashSet<(String, String)>;
 
@@ -201,7 +203,10 @@ pub fn is_saved(project: &CoprProject) -> Result<bool, String> {
 
 fn parse_backup(contents: &str) -> Result<Vec<CoprProject>, String> {
     if contents.len() > MAX_BACKUP_BYTES {
-        return Err("The saved-project backup is larger than the 5 MiB import limit.".to_string());
+        return Err(format!(
+            "The saved-project backup is larger than the {} MiB import limit.",
+            MAX_BACKUP_BYTES / (1024 * 1024)
+        ));
     }
     let mut imported: Vec<CoprProject> = serde_json::from_str(contents)
         .map_err(|error| format!("This is not a valid Copr Hub saved-project backup: {error}"))?;
@@ -315,7 +320,10 @@ pub fn preview_import(path: &std::path::Path) -> Result<ImportPreview, String> {
     let metadata = fs::metadata(path)
         .map_err(|error| format!("Could not inspect the selected backup: {error}"))?;
     if metadata.len() > MAX_BACKUP_BYTES as u64 {
-        return Err("The saved-project backup is larger than the 5 MiB import limit.".to_string());
+        return Err(format!(
+            "The saved-project backup is larger than the {} MiB import limit.",
+            MAX_BACKUP_BYTES / (1024 * 1024)
+        ));
     }
     let contents = fs::read_to_string(path)
         .map_err(|error| format!("Could not read the selected backup: {error}"))?;
@@ -356,7 +364,10 @@ pub fn import_from(path: &std::path::Path) -> Result<usize, String> {
     let metadata = fs::metadata(path)
         .map_err(|error| format!("Could not inspect the selected backup: {error}"))?;
     if metadata.len() > MAX_BACKUP_BYTES as u64 {
-        return Err("The saved-project backup is larger than the 5 MiB import limit.".to_string());
+        return Err(format!(
+            "The saved-project backup is larger than the {} MiB import limit.",
+            MAX_BACKUP_BYTES / (1024 * 1024)
+        ));
     }
     let contents = fs::read_to_string(path)
         .map_err(|error| format!("Could not read the selected backup: {error}"))?;
@@ -551,13 +562,13 @@ mod tests {
         let too_large = " ".repeat(MAX_BACKUP_BYTES + 1);
         assert!(parse_backup(&too_large)
             .unwrap_err()
-            .contains("5 MiB import limit"));
+            .contains("10 MiB import limit"));
 
         let projects = vec![project("owner", "project"); MAX_IMPORTED_PROJECTS + 1];
         let contents = serde_json::to_string(&projects).unwrap();
         assert!(parse_backup(&contents)
             .unwrap_err()
-            .contains("more than 5000 saved projects"));
+            .contains("more than 10000 saved projects"));
     }
 
     #[test]
@@ -622,6 +633,12 @@ mod tests {
         assert!(ensure_saved_file_size(MAX_SAVED_FILE_BYTES as usize + 1)
             .unwrap_err()
             .contains("10 MiB safety limit"));
+    }
+
+    #[test]
+    fn import_limits_match_saved_list_limits() {
+        assert_eq!(MAX_IMPORTED_PROJECTS, MAX_SAVED_PROJECTS);
+        assert_eq!(MAX_BACKUP_BYTES as u64, MAX_SAVED_FILE_BYTES);
     }
 
     #[test]
