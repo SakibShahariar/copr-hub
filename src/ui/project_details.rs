@@ -2,8 +2,25 @@ use super::*;
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-fn update_last_checked(label: &gtk::Label, project: &copr::CoprProject) {
-    let latest = snapshots::load(project).and_then(|snapshot| {
+#[derive(Clone)]
+struct SnapshotState(Rc<RefCell<Option<snapshots::ProjectSnapshot>>>);
+
+impl SnapshotState {
+    fn load(project: &copr::CoprProject) -> Self {
+        Self(Rc::new(RefCell::new(snapshots::load(project))))
+    }
+
+    fn get(&self) -> Option<snapshots::ProjectSnapshot> {
+        self.0.borrow().clone()
+    }
+
+    fn refresh(&self, project: &copr::CoprProject) {
+        *self.0.borrow_mut() = snapshots::load(project);
+    }
+}
+
+fn update_last_checked(label: &gtk::Label, state: &SnapshotState) {
+    let latest = state.get().and_then(|snapshot| {
         [
             snapshot.monitor_fetched_at_unix,
             snapshot.history_fetched_at_unix,
@@ -61,6 +78,7 @@ fn populate_project_details(
     scroll_position: Rc<RefCell<f64>>,
     initial_scroll_position: f64,
 ) {
+    let snapshot_state = SnapshotState::load(project);
     let content = gtk::Box::new(gtk::Orientation::Vertical, 16);
     content.set_margin_top(24);
     content.set_margin_bottom(24);
@@ -423,7 +441,7 @@ fn populate_project_details(
     page.set_child(Some(&toolbar));
 
     let history_project_data = project.clone();
-    if let Some(snapshot) = snapshots::load(project) {
+    if let Some(snapshot) = snapshot_state.get() {
         if let Some(builds) = snapshot.build_history.clone() {
             render_build_history(
                 &timeline,
@@ -442,6 +460,7 @@ fn populate_project_details(
         let timeline_status = timeline_status.clone();
         let last_checked = last_checked.clone();
         let project_data = history_project_data.clone();
+        let snapshot_state = snapshot_state.clone();
         gtk::glib::MainContext::default().spawn_local(async move {
             let fetch_owner = history_owner.clone();
             let fetch_project = history_project.clone();
@@ -452,7 +471,8 @@ fn populate_project_details(
             match response {
                 Ok(Ok(builds)) => {
                     let _ = snapshots::save_history(&project_data, builds.clone());
-                    update_last_checked(&last_checked, &project_data);
+                    snapshot_state.refresh(&project_data);
+                    update_last_checked(&last_checked, &snapshot_state);
                     render_build_history(
                         &timeline,
                         &timeline_status,
@@ -468,7 +488,7 @@ fn populate_project_details(
                     );
                 }
                 Ok(Err(error)) => {
-                    if let Some(snapshot) = snapshots::load(&project_data) {
+                    if let Some(snapshot) = snapshot_state.get() {
                         if let Some(builds) = snapshot.build_history {
                             render_build_history(
                                 &timeline,
@@ -491,7 +511,7 @@ fn populate_project_details(
                     }
                 }
                 Err(_) => {
-                    if let Some(snapshot) = snapshots::load(&project_data) {
+                    if let Some(snapshot) = snapshot_state.get() {
                         if let Some(builds) = snapshot.build_history {
                             render_build_history(
                                 &timeline,
@@ -532,8 +552,8 @@ fn populate_project_details(
     let release_state: Rc<RefCell<Option<upstream::UpstreamRelease>>> = Rc::new(RefCell::new(None));
     let project_for_snapshot = project.clone();
 
-    if let Some(snapshot) = snapshots::load(&project_for_snapshot) {
-        update_last_checked(&last_checked, &project_for_snapshot);
+    if let Some(snapshot) = snapshot_state.get() {
+        update_last_checked(&last_checked, &snapshot_state);
         if let Some(release) = snapshot.upstream_release.clone() {
             *release_state.borrow_mut() = Some(release);
         }
@@ -597,6 +617,7 @@ fn populate_project_details(
         let matrix = matrix.clone();
         let last_checked = last_checked.clone();
         let project_data = project_for_snapshot.clone();
+        let snapshot_state = snapshot_state.clone();
         gtk::glib::MainContext::default().spawn_local(async move {
             let fetch_owner = owner.clone();
             let fetch_name = name.clone();
@@ -607,11 +628,12 @@ fn populate_project_details(
             let (response, cache_note) = match result {
                 Ok(Ok(monitor)) => {
                     let _ = snapshots::save_monitor(&project_data, monitor.clone());
-                    update_last_checked(&last_checked, &project_data);
+                    snapshot_state.refresh(&project_data);
+                    update_last_checked(&last_checked, &snapshot_state);
                     (Ok(monitor), None)
                 }
                 Ok(Err(error)) => {
-                    let cached = snapshots::load(&project_data).and_then(|snapshot| {
+                    let cached = snapshot_state.get().and_then(|snapshot| {
                         snapshot.monitor.map(|monitor| {
                             let note = format!(
                                 "Live refresh failed: {error} · showing offline snapshot: {}{}",
@@ -632,7 +654,7 @@ fn populate_project_details(
                 }
                 Err(_) => {
                     let error = "The background project lookup failed unexpectedly.".to_string();
-                    let cached = snapshots::load(&project_data).and_then(|snapshot| {
+                    let cached = snapshot_state.get().and_then(|snapshot| {
                         snapshot.monitor.map(|monitor| {
                             let note = format!(
                                 "Live refresh failed · showing offline snapshot: {}{}",
@@ -686,6 +708,7 @@ fn populate_project_details(
         let matrix = matrix.clone();
         let last_checked = last_checked.clone();
         let project_data = project_for_snapshot.clone();
+        let snapshot_state = snapshot_state.clone();
         gtk::glib::MainContext::default().spawn_local(async move {
             let response =
                 gtk::gio::spawn_blocking(move || upstream::latest_release(&homepage)).await;
@@ -708,6 +731,7 @@ fn populate_project_details(
                     };
                     if !release.stale_cache {
                         let _ = snapshots::save_release(&project_data, Some(release.clone()));
+                    snapshot_state.refresh(&project_data);
                     }
                     update_release_notes_link(&release_notes, &release);
                     upstream_status.set_text(&format!(
@@ -728,13 +752,14 @@ fn populate_project_details(
                 Ok(Ok(None)) => {
                     release_notes.set_visible(false);
                     let _ = snapshots::save_release(&project_data, None);
+                    snapshot_state.refresh(&project_data);
                     upstream_status.set_text(
                         "No stable upstream release metadata is available for this project homepage.",
                     );
                     None
                 }
                 Ok(Err(error)) => {
-                    if let Some(snapshot) = snapshots::load(&project_data) {
+                    if let Some(snapshot) = snapshot_state.get() {
                         if let Some(release) = snapshot.upstream_release {
                             update_release_notes_link(&release_notes, &release);
                             upstream_status.set_text(&format!(
@@ -758,7 +783,7 @@ fn populate_project_details(
                     }
                 }
                 Err(_) => {
-                    if let Some(snapshot) = snapshots::load(&project_data) {
+                    if let Some(snapshot) = snapshot_state.get() {
                         if let Some(release) = snapshot.upstream_release {
                             update_release_notes_link(&release_notes, &release);
                             upstream_status.set_text(&format!(
@@ -782,7 +807,7 @@ fn populate_project_details(
                     }
                 }
             };
-            update_last_checked(&last_checked, &project_data);
+            update_last_checked(&last_checked, &snapshot_state);
             *release_state.borrow_mut() = release;
             let response = monitor_state.borrow().clone();
             let release = release_state.borrow().clone();
