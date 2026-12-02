@@ -242,12 +242,13 @@ fn merge_projects(
 }
 
 fn toggle_in_list(projects: &mut Vec<CoprProject>, project: &CoprProject) -> bool {
-    let already_saved = projects
+    if let Some(position) = projects
         .iter()
-        .any(|saved| saved.owner == project.owner && saved.name == project.name);
-
-    if already_saved {
-        projects.retain(|saved| saved.owner != project.owner || saved.name != project.name);
+        .position(|saved| saved.owner == project.owner && saved.name == project.name)
+    {
+        // Remove only the targeted entry; any duplicate entries stored in the
+        // list are separate records and must not disappear with it.
+        projects.remove(position);
         false
     } else {
         projects.push(project.clone());
@@ -645,14 +646,19 @@ mod tests {
     }
 
     #[test]
-    fn toggling_saved_project_removes_all_duplicate_entries() {
+    fn toggling_saved_project_removes_only_the_targeted_entry() {
         let target = project("alice", "demo");
         let other = project("bob", "demo");
         let mut projects = vec![target.clone(), other.clone(), target.clone()];
 
         assert!(!toggle_in_list(&mut projects, &target));
-        assert_eq!(projects.len(), 1);
-        assert_eq!(projects[0].owner, "bob");
+        assert_eq!(projects.len(), 2);
+        assert!(projects
+            .iter()
+            .any(|item| item.owner == "alice" && item.name == "demo"));
+        assert!(projects
+            .iter()
+            .any(|item| item.owner == "bob" && item.name == "demo"));
     }
 
     #[test]
