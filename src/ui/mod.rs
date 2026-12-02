@@ -26,10 +26,6 @@ fn clear_legacy_search_cache() {
 }
 
 pub(crate) fn build_ui(app: &adw::Application) {
-    clear_legacy_search_cache();
-    if let Ok(projects) = favorites::load() {
-        let _ = monitoring::prune_to_projects(&projects);
-    }
     let window = adw::ApplicationWindow::builder()
         .application(app)
         .title("Copr Hub")
@@ -110,8 +106,24 @@ pub(crate) fn build_ui(app: &adw::Application) {
 
     window.set_content(Some(&navigation));
     window.present();
+    cleanup_startup_state();
     start_monitoring(app);
     start_scheduled_backups(app);
+}
+
+fn cleanup_startup_state() {
+    gtk::glib::MainContext::default().spawn_local(async {
+        let result = gtk::gio::spawn_blocking(|| {
+            clear_legacy_search_cache();
+            favorites::load().map(|projects| {
+                let _ = monitoring::prune_to_projects(&projects);
+            })
+        })
+        .await;
+        if result.is_err() {
+            eprintln!("Startup cleanup task failed unexpectedly.");
+        }
+    });
 }
 
 const MONITOR_INTERVAL_SECONDS: u32 = 6 * 60 * 60;
