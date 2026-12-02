@@ -1,6 +1,8 @@
 use super::project_details::show_project_details;
 use super::*;
 
+const MAX_RESULTS: usize = 300;
+
 pub(super) fn build_discover_page(
     _parent: &adw::ApplicationWindow,
     navigation: &adw::NavigationView,
@@ -260,7 +262,6 @@ pub(super) fn build_discover_page(
     load_more.connect_clicked({
         let navigation = navigation.clone();
         let results = results.clone();
-        let status = status.clone();
         let feedback = feedback.clone();
         let search = search.clone();
         let search_button = search_button.clone();
@@ -284,7 +285,6 @@ pub(super) fn build_discover_page(
 
             let navigation = navigation.clone();
             let results = results.clone();
-            let status = status.clone();
             let feedback = feedback.clone();
             let search = search.clone();
             let search_button = search_button.clone();
@@ -308,21 +308,47 @@ pub(super) fn build_discover_page(
                             .clone()
                             .unwrap_or_else(|| Ok(Vec::new()));
                         if let Ok(projects) = &mut combined {
+                            let previous_len = projects.len();
                             copr::append_unique_projects(projects, page.projects);
+                            let capped = projects.len() > MAX_RESULTS;
+                            if capped {
+                                projects.truncate(MAX_RESULTS);
+                            }
+                            let can_load_more = page.has_more && !capped;
+                            let sort_order = sort.selected();
+                            let query_text = search.text().trim().to_string();
+                            let appended: Vec<(usize, copr::CoprProject)> = if capped {
+                                Vec::new()
+                            } else {
+                                projects[previous_len..]
+                                    .iter()
+                                    .cloned()
+                                    .enumerate()
+                                    .map(|(offset, project)| (previous_len + offset, project))
+                                    .collect()
+                            };
                             *next_offset.borrow_mut() = page.next_offset;
-                            *has_more.borrow_mut() = page.has_more;
+                            *has_more.borrow_mut() = can_load_more;
+                            if capped {
+                                feedback.set_text(&format!(
+                                    "Showing the first {MAX_RESULTS} results. Refine your search to narrow them down."
+                                ));
+                            } else {
+                                append_project_rows(
+                                    &results,
+                                    &navigation,
+                                    &appended,
+                                    &query_text,
+                                    sort_order,
+                                );
+                                feedback.set_text(&format!(
+                                    "Found {} project(s). Select one for details.",
+                                    projects.len()
+                                ));
+                            }
                             *latest_response.borrow_mut() = Some(combined.clone());
-                            render_projects(
-                                &navigation,
-                                &results,
-                                &status,
-                                &feedback,
-                                combined,
-                                search.text().trim(),
-                                sort.selected(),
-                            );
-                            load_more.set_visible(page.has_more);
-                            load_more.set_sensitive(page.has_more);
+                            load_more.set_visible(can_load_more);
+                            load_more.set_sensitive(can_load_more);
                         } else {
                             load_more.set_sensitive(true);
                         }
@@ -483,9 +509,91 @@ fn description_is_match(project: &copr::CoprProject, query: &str) -> bool {
         .is_some_and(|description| description.contains(query))
 }
 
+#[cfg(test)]
 fn rank_projects(projects: &mut [copr::CoprProject], query: &str) {
     // Stable sorting keeps COPR's server order when relevance scores tie.
     projects.sort_by_key(|project| project_relevance(project, query));
+}
+
+fn result_sort_name(
+    project: &copr::CoprProject,
+    query: &str,
+    sort_order: u32,
+    index: usize,
+) -> String {
+    match sort_order {
+        0 => {
+            let (group, score) = project_relevance(project, query);
+            format!("{:02}-{:08}-{:05}", group, score.min(99_999_999), index)
+        }
+        2 => format!("00-{}-{:05}", project.name.to_ascii_lowercase(), index),
+        3 => format!("00-{}-{:05}", project.owner.to_ascii_lowercase(), index),
+        _ => format!("00-{:08}-{:05}", index, index),
+    }
+}
+
+fn create_project_row(
+    navigation: &adw::NavigationView,
+    project: &copr::CoprProject,
+    sort_name: String,
+) -> adw::ActionRow {
+    let subtitle = compact_description(
+        project
+            .description
+            .as_deref()
+            .unwrap_or("No project description provided"),
+        180,
+    );
+    let subtitle = if subtitle.is_empty() {
+        "No project description provided".to_string()
+    } else {
+        subtitle
+    };
+    let row = adw::ActionRow::builder()
+        .title(gtk::glib::markup_escape_text(&project.name))
+        .subtitle(subtitle)
+        .subtitle_lines(2)
+        .activatable(true)
+        .build();
+    row.set_widget_name(&format!(
+        "{}|{} {} {}",
+        sort_name,
+        project.name,
+        project.owner,
+        project.description.as_deref().unwrap_or("")
+    ));
+    row.add_prefix(&gtk::Image::from_icon_name("package-x-generic-symbolic"));
+    let owner = gtk::Label::new(Some(&format!("@{}", project.owner)));
+    owner.add_css_class("dim-label");
+    row.add_suffix(&owner);
+    row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+    let navigation = navigation.clone();
+    let project = project.clone();
+    row.connect_activated(move |_| show_project_details(&navigation, &project));
+    row
+}
+
+fn append_project_rows(
+    list: &gtk::ListBox,
+    navigation: &adw::NavigationView,
+    projects: &[(usize, copr::CoprProject)],
+    query: &str,
+    sort_order: u32,
+) {
+    for (index, project) in projects {
+        let sort_name = result_sort_name(project, query, sort_order, *index);
+        let row = create_project_row(navigation, project, sort_name.clone());
+        let mut position = 0;
+        while let Some(child) = list.row_at_index(position) {
+            let existing = child.widget_name();
+            let existing_key = existing.split('|').next().unwrap_or("");
+            if existing_key > sort_name.as_str() {
+                break;
+            }
+            position += 1;
+        }
+        list.insert(&row, position);
+    }
 }
 
 fn render_projects(
@@ -509,71 +617,21 @@ fn render_projects(
                 "Try a different project name, owner, or filter.",
             );
         }
-        Ok(mut projects) => {
+        Ok(projects) => {
             show_content(status, list, feedback);
             clear_list_box(list);
-            match sort_order {
-                0 => rank_projects(&mut projects, query),
-                2 => projects.sort_by(|a, b| {
-                    a.name
-                        .to_ascii_lowercase()
-                        .cmp(&b.name.to_ascii_lowercase())
-                        .then_with(|| {
-                            a.owner
-                                .to_ascii_lowercase()
-                                .cmp(&b.owner.to_ascii_lowercase())
-                        })
-                }),
-                3 => projects.sort_by(|a, b| {
-                    a.owner
-                        .to_ascii_lowercase()
-                        .cmp(&b.owner.to_ascii_lowercase())
-                        .then_with(|| {
-                            a.name
-                                .to_ascii_lowercase()
-                                .cmp(&b.name.to_ascii_lowercase())
-                        })
-                }),
-                _ => {}
-            }
+            let mut indexed: Vec<(usize, copr::CoprProject)> =
+                projects.into_iter().enumerate().collect();
+            indexed.sort_by_key(|(index, project)| {
+                result_sort_name(project, query, sort_order, *index)
+            });
             feedback.set_text(&format!(
                 "Found {} project(s). Select one for details.",
-                projects.len()
+                indexed.len()
             ));
-            for project in projects {
-                let subtitle = compact_description(
-                    project
-                        .description
-                        .as_deref()
-                        .unwrap_or("No project description provided"),
-                    180,
-                );
-                let subtitle = if subtitle.is_empty() {
-                    "No project description provided".to_string()
-                } else {
-                    subtitle
-                };
-                let row = adw::ActionRow::builder()
-                    .title(gtk::glib::markup_escape_text(&project.name))
-                    .subtitle(subtitle)
-                    .subtitle_lines(2)
-                    .activatable(true)
-                    .build();
-                row.set_widget_name(&format!(
-                    "{} {} {}",
-                    project.name,
-                    project.owner,
-                    project.description.as_deref().unwrap_or("")
-                ));
-                row.add_prefix(&gtk::Image::from_icon_name("package-x-generic-symbolic"));
-                let owner = gtk::Label::new(Some(&format!("@{}", project.owner)));
-                owner.add_css_class("dim-label");
-                row.add_suffix(&owner);
-                row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
-
-                let navigation = navigation.clone();
-                row.connect_activated(move |_| show_project_details(&navigation, &project));
-                list.append(&row);
+            for (index, project) in &indexed {
+                let sort_name = result_sort_name(project, query, sort_order, *index);
+                list.append(&create_project_row(navigation, project, sort_name));
             }
         }
         Err(error) => {
@@ -708,5 +766,23 @@ mod tests {
         assert!(preview.ends_with('…'));
         assert!(preview.chars().count() <= 21);
         assert!(preview.is_char_boundary(preview.len()));
+    }
+
+    #[test]
+    fn result_sort_keys_match_the_selected_mode() {
+        let alpha = project("alpha", "bob", "First");
+        let beta = project("beta", "alice", "Second");
+        assert!(
+            result_sort_name(&alpha, "", 2, 0) < result_sort_name(&beta, "", 2, 1),
+            "project-name sort"
+        );
+        assert!(
+            result_sort_name(&beta, "", 3, 0) < result_sort_name(&alpha, "", 3, 1),
+            "owner sort"
+        );
+        assert!(
+            result_sort_name(&alpha, "", 1, 0) < result_sort_name(&beta, "", 1, 1),
+            "COPR order"
+        );
     }
 }
