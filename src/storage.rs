@@ -52,6 +52,9 @@ fn write_error_guidance(error: &io::Error) -> String {
         io::ErrorKind::StorageFull => {
             "the disk is full; free some space and try again".to_string()
         }
+        io::ErrorKind::QuotaExceeded => {
+            "your storage quota is exceeded; free some space and try again".to_string()
+        }
         io::ErrorKind::ReadOnlyFilesystem => "the filesystem is read-only".to_string(),
         io::ErrorKind::NotFound => "the destination folder does not exist".to_string(),
         _ => error.to_string(),
@@ -265,11 +268,13 @@ mod tests {
         assert!(write_error_guidance(&permission).contains("permission was denied"));
         let full = io::Error::from(io::ErrorKind::StorageFull);
         assert!(write_error_guidance(&full).contains("disk is full"));
+        let quota = io::Error::from(io::ErrorKind::QuotaExceeded);
+        assert!(write_error_guidance(&quota).contains("quota"));
         let read_only = io::Error::from(io::ErrorKind::ReadOnlyFilesystem);
         assert!(write_error_guidance(&read_only).contains("read-only"));
         let missing = io::Error::from(io::ErrorKind::NotFound);
         assert!(write_error_guidance(&missing).contains("does not exist"));
-        let other = io::Error::new(io::ErrorKind::Other, "unusual failure");
+        let other = io::Error::other("unusual failure");
         assert!(write_error_guidance(&other).contains("unusual failure"));
     }
 
