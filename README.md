@@ -75,7 +75,7 @@ cargo clippy --all-targets --all-features -- -D warnings
 
 ## Local data and privacy
 
-Saved projects, activity history, monitoring state, project snapshots, and search/release caches stay in your user account's XDG directories. They are not uploaded, and Copr Hub has no telemetry feature. Review JSON exports before sharing them.
+Saved projects, activity history, monitoring state, project snapshots, and the upstream release cache stay in your user account's XDG directories. Search results are not cached between sessions. They are not uploaded, and Copr Hub has no telemetry feature. Review JSON exports before sharing them.
 
 See [Local data and privacy](docs/FEATURES.md#local-data-and-privacy) for exact paths and storage details.
 

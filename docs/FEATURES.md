@@ -7,10 +7,10 @@ This document describes Copr Hub's detailed functionality. The [README](../READM
 - Search COPR's full-text project catalogue by project and package names, owners, and descriptions.
 - Sort by **Most relevant** by default. Exact, prefix, and substring project-name matches rank first, followed by owner matches. Results whose matching field COPR does not expose retain server order, protecting possible package-name matches from speculative ranking. Description matches follow those results; typo-tolerant project/owner matches are a last-resort ranking tier.
 - Fuzzy ranking only reorders candidates already returned by COPR; it does not expand the server's result set to discover every possible typo variant.
-- Switch to COPR order, project name, or owner sorting when preferred. Filter the current results locally by project, owner, or description without repeating the request.
-- Keep existing results visible while a refresh runs or fails, with feedback for empty results, missing projects, and API/network errors.
+- Switch to COPR order, project name, or owner sorting when preferred. Filter the current results locally by project, owner, or description without repeating the request. Load more appends pages up to 300 results; refine the query to narrow larger result sets.
+- A new search replaces the previous results and shows empty, missing-project and API/network feedback as text. Loading more appends results and keeps the existing rows on failure.
 - Show project names, owners, descriptions, and optional homepage links. Open homepage links only when COPR metadata provides an HTTP or HTTPS URL.
-- Run blocking network, filesystem, and package-manager work away from the GTK main thread.
+- Run blocking network, package-manager and most filesystem work away from the GTK main thread; small configuration reads and writes may still happen synchronously.
 
 ## Project and package intelligence
 
@@ -36,7 +36,7 @@ This document describes Copr Hub's detailed functionality. The [README](../READM
 - Send desktop notifications only when a later check detects a newly failed target/build, a changed stable upstream release, or a project crossing the configured no-build freshness threshold. The first successful check establishes a baseline and does not notify about pre-existing conditions.
 - Monitoring is disabled by default and can be enabled or disabled with the checkbox on the Saved projects page. Checks run off the GTK main thread and stop after a connection failure rather than timing out on every remaining project.
 - Store monitoring comparison state locally so unchanged conditions do not repeatedly notify. Notification delivery depends on the desktop notification service.
-- Health checks summarize package count, build freshness, target states, and failed targets. Each check is recorded in local activity history.
+- Health checks summarize package count, build freshness, target states, and failed targets. Manual health checks are recorded in local activity history; periodic checks record detected changes rather than every unchanged cycle.
 - Saved and Activity views refresh when opened.
 - Validate saved metadata and cap the saved-project file at 10 MiB to help prevent oversized data from making the list unreadable.
 - Export saved projects to portable JSON. Preview an import’s incoming, new, and duplicate entry counts before confirming. Import merges new entries without replacing existing saved projects; reject invalid or oversized imports without changing existing data.
@@ -51,7 +51,7 @@ This document describes Copr Hub's detailed functionality. The [README](../READM
 ## Manage repositories and packages
 
 - Before enabling a standard COPR repository, compare its reported build targets with the detected Fedora release. Show Compatible, Not compatible, or Unknown; incompatible projects require an explicit **Enable anyway** choice, and missing data is never guessed.
-- Read enabled and disabled COPR repository definitions from `/etc/yum.repos.d`, including DNF5 repository enablement overrides. Show DNF-reported installed package origins on each repository row before repository changes; unavailable origin metadata is labeled as unavailable rather than treated as an empty list.
+- Read enabled and disabled COPR repository definitions from `/etc/yum.repos.d`, including DNF5 repository enablement overrides. Open a repository row to see DNF-reported installed package origins and manage the repository; unavailable origin metadata is labeled as unavailable rather than treated as an empty list.
 - Enable or disable a repository after explicit confirmation, using `pkexec` and DNF's config-manager rather than running the app as root.
 - Remove supported standard Fedora COPR repositories after separate confirmation. This removes repository configuration only; it does not uninstall packages installed from that source. Unrecognized repository IDs are not offered the removal action.
 - List installed packages whose recorded source is a COPR repository using DNF's read-only `repoquery` command.
@@ -92,19 +92,19 @@ Local history and saved-project exports are ordinary files chosen or stored by t
 ## Network and offline behavior
 
 - Handle temporary COPR, GitHub, and GitLab API failures with one bounded retry for rate limits, server errors, connection failures, and timeouts.
-- Retry GitHub `403` responses only when rate-limit headers indicate throttling. Rate-limit/server responses can use a `Retry-After` delay capped at three seconds; otherwise a short backoff is used.
+- Retry GitHub `403` responses only when rate-limit headers indicate throttling. Rate-limit/server responses can use a `Retry-After` delay capped at 30 seconds; otherwise a short backoff is used on a background worker.
 - Saved projects, activity history, repository configuration, and installed-package listings remain available offline to the extent they rely on local data.
 - Persist per-project snapshots of the last successful package/target monitor response, recent build history (up to 20 records), and upstream release metadata. The project details view shows cached data immediately, refreshes it in the background, and labels cached timestamps and snapshots older than six hours as stale. Snapshots are retained for up to 180 days and limited to 4 MiB per project.
 - When a live COPR or upstream request fails, use the last valid project snapshot when available rather than replacing it with an empty result. Cached data is informational and may no longer match the live project.
 - Optional monitoring also refreshes project snapshots and recent build history on its six-hour cycle, so previously saved projects can be useful offline even if their details page has not been opened recently.
-- Persist the last successful search query and up to 25 results in `$XDG_CACHE_HOME/copr-hub/last-search.json` (usually `~/.cache/copr-hub/last-search.json`) and restore them on startup for up to 30 days. Restored results are labeled as potentially stale; live searches still require connectivity. Only the most recent successful search is cached.
+- Search results are not cached between sessions. A legacy `last-search.json` file from older versions is removed at startup; offline project information comes from per-project snapshots and the upstream release cache instead.
 - Live COPR searches, fresh build details, upstream release lookups, and package operations requiring remote repositories need connectivity or usable local DNF metadata/packages.
 - Upstream release cache files are size-limited and entries older than 24 hours are discarded. Cached information is explicitly labeled as potentially stale.
 
 ## Accessibility and interaction states
 
 - Keep primary navigation in a keyboard-focusable GNOME-style header switcher; buttons, search entries, checkboxes, spin buttons, rows, and confirmation dialogs use native GTK/libadwaita controls and keyboard focus behavior.
-- Add accessible names to repository status and freshness controls, and expose loading, empty, and failure feedback as text rather than color alone. Package-origin lookup errors remain visible and are not reported as “no installed packages.”
+- Expose loading, empty, and failure feedback as text rather than color alone, and use native GTK/libadwaita controls with keyboard focus behavior. A dedicated accessibility audit of names and contrast is still pending. Package-origin lookup errors remain visible and are not reported as “no installed packages.”
 
 ## Appearance and packaging
 
@@ -117,7 +117,7 @@ Copr Hub keeps its local data under the current user's XDG directories and does 
 
 - Activity history: `$XDG_DATA_HOME/copr-hub/activity.json` (usually `~/.local/share/copr-hub/activity.json`).
 - Saved projects: `$XDG_DATA_HOME/copr-hub/favorites.json`.
-- Search results cache: `$XDG_CACHE_HOME/copr-hub/last-search.json` (usually `~/.cache/copr-hub/last-search.json`).
+- Legacy search results cache: `$XDG_CACHE_HOME/copr-hub/last-search.json` is removed at startup and is no longer used.
 - Upstream release cache: `$XDG_CACHE_HOME/copr-hub/upstream-releases.json` (usually `~/.cache/copr-hub/upstream-releases.json`).
 - Project snapshots: `$XDG_CACHE_HOME/copr-hub/projects/` (hashed project filenames; cached build/target data and timestamps).
 - Monitoring preference and freshness threshold: `$XDG_CONFIG_HOME/copr-hub/monitoring.json`.
