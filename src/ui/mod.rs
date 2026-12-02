@@ -225,13 +225,15 @@ fn launch_scheduled_backup(app: &adw::Application) {
 }
 
 fn scheduled_backup_failure_summary(error: &str) -> &'static str {
-    if error.contains("Permission denied") {
+    // Match both the raw OS error strings and the cause guidance that
+    // storage::atomic_write now attaches to save failures.
+    if error.contains("Permission denied") || error.contains("permission was denied") {
         "Copr Hub cannot write to its backup folder. Check your user-folder permissions."
-    } else if error.contains("No space left on device") {
+    } else if error.contains("No space left on device") || error.contains("disk is full") {
         "Your disk is full. Free up space before the next scheduled backup."
-    } else if error.contains("Read-only file system") {
+    } else if error.contains("Read-only file system") || error.contains("read-only") {
         "The backup folder is on a read-only filesystem."
-    } else if error.contains("Disk quota exceeded") {
+    } else if error.contains("Disk quota exceeded") || error.contains("quota") {
         "Your user storage quota is full. Free up space before the next backup."
     } else {
         "Check that your user data folder is writable and has enough free space."
@@ -549,6 +551,16 @@ mod url_tests {
         assert!(scheduled_backup_failure_summary("Read-only file system").contains("read-only"));
         assert!(scheduled_backup_failure_summary("Disk quota exceeded").contains("quota"));
         assert!(scheduled_backup_failure_summary("unexpected failure").contains("writable"));
+        // The cause guidance attached by storage::atomic_write maps to the
+        // same summaries as the raw OS error strings.
+        assert!(scheduled_backup_failure_summary(
+            "Could not save backup schedule: atomic save failed while creating a temporary file in the destination folder: permission was denied; check that the destination folder is writable by your user account"
+        )
+        .contains("permissions"));
+        assert!(scheduled_backup_failure_summary(
+            "atomic save failed while writing the new contents: the disk is full; free some space and try again"
+        )
+        .contains("disk is full"));
     }
 
     #[test]
