@@ -127,9 +127,12 @@ pub fn parse_fedora_release(os_release: &str) -> Option<u32> {
 }
 
 pub fn current_fedora_release() -> Option<u32> {
-    fs::read_to_string("/etc/os-release")
-        .ok()
-        .and_then(|contents| parse_fedora_release(&contents))
+    static RELEASE: OnceLock<Option<u32>> = OnceLock::new();
+    *RELEASE.get_or_init(|| {
+        fs::read_to_string("/etc/os-release")
+            .ok()
+            .and_then(|contents| parse_fedora_release(&contents))
+    })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
