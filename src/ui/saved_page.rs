@@ -157,12 +157,20 @@ pub(super) fn build_saved_page(
                 std::time::Duration::from_millis(500),
                 move || {
                     *timer_source.borrow_mut() = None;
-                    let mut config = monitoring::load_config();
-                    config.freshness_threshold_days = days;
-                    match monitoring::save_config(&config) {
-                        Ok(()) => feedback.set_text(&format!("Project freshness threshold set to {days} days. New health observations will use this threshold.")),
-                        Err(error) => feedback.set_text(&format!("Could not save freshness threshold: {error}")),
-                    }
+                    let feedback = feedback.clone();
+                    gtk::glib::MainContext::default().spawn_local(async move {
+                        let result = gtk::gio::spawn_blocking(move || {
+                            let mut config = monitoring::load_config();
+                            config.freshness_threshold_days = days;
+                            monitoring::save_config(&config)
+                        })
+                        .await;
+                        match result {
+                            Ok(Ok(())) => feedback.set_text(&format!("Project freshness threshold set to {days} days. New health observations will use this threshold.")),
+                            Ok(Err(error)) => feedback.set_text(&format!("Could not save freshness threshold: {error}")),
+                            Err(_) => feedback.set_text("The background settings save failed unexpectedly."),
+                        }
+                    });
                     gtk::glib::ControlFlow::Break
                 },
             );

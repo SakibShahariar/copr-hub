@@ -229,6 +229,21 @@ pub(super) fn build_activity_page(
             list.invalidate_filter();
         }
     });
+    let timer_state = filter_state.clone();
+    let timer_filter = filter.clone();
+    let timer_category = category.clone();
+    let timer_time_range = time_range.clone();
+    let timer_list = list.clone();
+    gtk::glib::timeout_add_local(std::time::Duration::from_secs(60), move || {
+        update_activity_filter(
+            &timer_state,
+            &timer_filter,
+            &timer_category,
+            &timer_time_range,
+        );
+        timer_list.invalidate_filter();
+        gtk::glib::ControlFlow::Continue
+    });
     content.append(&list);
 
     export.connect_clicked({

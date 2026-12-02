@@ -588,7 +588,16 @@ fn render_installed_package_rows(
             let navigation = area.navigation.clone();
             let package_data = package.clone();
             let candidates = updates.get(&package.name).cloned().unwrap_or_default();
-            move |_| show_package_details(&navigation, &package_data, &candidates)
+            let action_button = dependencies.clone();
+            move |_| {
+                action_button.set_sensitive(false);
+                show_package_details(
+                    &navigation,
+                    &package_data,
+                    &candidates,
+                    Some(&action_button),
+                )
+            }
         });
         row.add_suffix(&dependencies);
 
@@ -638,7 +647,7 @@ fn render_installed_package_rows(
         let package_data = package.clone();
         let candidates = updates.get(&package.name).cloned().unwrap_or_default();
         row.connect_activated(move |_| {
-            show_package_details(&navigation, &package_data, &candidates)
+            show_package_details(&navigation, &package_data, &candidates, None)
         });
         list.append(&row);
     }
@@ -648,10 +657,17 @@ fn show_package_details(
     navigation: &adw::NavigationView,
     package: &system::InstalledCoprPackage,
     candidates: &[system::AvailablePackageUpdate],
+    action_button: Option<&gtk::Button>,
 ) {
     let page = adw::NavigationPage::builder()
         .title(package.name.as_str())
         .build();
+    if let Some(button) = action_button {
+        let button = button.clone();
+        page.connect_hidden(move |_| {
+            button.set_sensitive(true);
+        });
+    }
 
     let content = gtk::Box::new(gtk::Orientation::Vertical, 24);
     content.set_margin_top(24);

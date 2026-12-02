@@ -693,6 +693,10 @@ fn populate_project_details(
                         response,
                         release.as_ref().zip(homepage.as_deref()),
                     );
+                } else if cache_note.is_none() {
+                    // The cached rows already match the live data; clear the
+                    // temporary "until the live refresh completes" notice.
+                    status.set_text("Build data is up to date.");
                 }
                 if let Some(note) = cache_note {
                     status.set_text(&format!("{} · {note}", status.text()));
@@ -1479,6 +1483,7 @@ pub(super) fn confirm_package_operation<F: Fn() + Clone + 'static>(
                     match result {
                         Ok(Ok(())) => {
                             action_button.set_sensitive(true);
+                            system::invalidate_installed_package_origins();
                             let action_past = if install { "installed" } else { "removed" };
                             match super::record_activity(
                                 "Package operation".to_string(),
