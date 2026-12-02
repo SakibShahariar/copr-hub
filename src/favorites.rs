@@ -3,14 +3,53 @@ use crate::storage;
 use std::collections::HashSet;
 use std::fs;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 const MAX_BACKUP_BYTES: usize = 5 * 1024 * 1024;
 const MAX_IMPORTED_PROJECTS: usize = 5_000;
 const MAX_SAVED_PROJECTS: usize = 10_000;
 const MAX_SAVED_FILE_BYTES: u64 = 10 * 1024 * 1024;
 
+type SavedKeys = HashSet<(String, String)>;
+
 static FAVORITES_LOCK: Mutex<()> = Mutex::new(());
+static SAVED_KEYS: OnceLock<Mutex<Option<SavedKeys>>> = OnceLock::new();
+
+fn saved_keys_cache() -> &'static Mutex<Option<SavedKeys>> {
+    SAVED_KEYS.get_or_init(|| Mutex::new(None))
+}
+
+fn project_key(project: &CoprProject) -> (String, String) {
+    (project.owner.clone(), project.name.clone())
+}
+
+fn clear_saved_keys() {
+    let mut cache = saved_keys_cache()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    *cache = None;
+}
+
+fn is_saved_uncached(project: &CoprProject) -> Result<bool, String> {
+    let key = project_key(project);
+    if let Some(keys) = saved_keys_cache()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .as_ref()
+    {
+        return Ok(keys.contains(&key));
+    }
+    let projects = load()?;
+    let keys: SavedKeys = projects.iter().map(project_key).collect();
+    let saved = keys.contains(&key);
+    let mut cache = saved_keys_cache()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if cache.is_none() {
+        *cache = Some(keys);
+    }
+    Ok(saved)
+}
 
 fn with_favorites_lock<T>(operation: impl FnOnce() -> T) -> T {
     let _guard = FAVORITES_LOCK
@@ -75,7 +114,18 @@ fn favorites_path() -> PathBuf {
 }
 
 pub fn load() -> Result<Vec<CoprProject>, String> {
-    with_favorites_lock(load_unlocked)
+    let result = with_favorites_lock(load_unlocked);
+    match &result {
+        Ok(projects) => {
+            let keys: SavedKeys = projects.iter().map(project_key).collect();
+            let mut cache = saved_keys_cache()
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            *cache = Some(keys);
+        }
+        Err(_) => clear_saved_keys(),
+    }
+    result
 }
 
 fn load_unlocked() -> Result<Vec<CoprProject>, String> {
@@ -138,13 +188,15 @@ fn preserve_invalid_saved_file(path: &std::path::Path) -> Result<PathBuf, String
 
 /// Preserve invalid saved-project data under a timestamped name before starting fresh.
 pub fn recover_corrupt() -> Result<PathBuf, String> {
-    with_favorites_lock(|| preserve_invalid_saved_file(&favorites_path()))
+    let result = with_favorites_lock(|| preserve_invalid_saved_file(&favorites_path()));
+    if result.is_ok() {
+        clear_saved_keys();
+    }
+    result
 }
 
 pub fn is_saved(project: &CoprProject) -> Result<bool, String> {
-    Ok(load()?
-        .iter()
-        .any(|saved| saved.owner == project.owner && saved.name == project.name))
+    is_saved_uncached(project)
 }
 
 fn parse_backup(contents: &str) -> Result<Vec<CoprProject>, String> {
@@ -231,6 +283,7 @@ pub fn toggle(project: &CoprProject) -> Result<bool, String> {
         ensure_saved_file_size(contents.len())?;
         storage::atomic_write(&path, &contents)
             .map_err(|error| format!("Could not save project list: {error}"))?;
+        clear_saved_keys();
         Ok(saved)
     })
 }
@@ -330,6 +383,7 @@ pub fn import_from(path: &std::path::Path) -> Result<usize, String> {
         })?;
         storage::atomic_write(&path, &contents)
             .map_err(|error| format!("Could not save imported projects: {error}"))?;
+        clear_saved_keys();
         Ok(added)
     })
 }
