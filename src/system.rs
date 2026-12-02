@@ -703,17 +703,26 @@ pub fn invalidate_installed_package_origins() {
     }
 }
 
+/// Populate the installed-origin cache once, before repository rows start
+/// querying it. Callers can invoke this from a single blocking task so N rows
+/// do not all wait on the same mutex while DNF runs.
+pub fn warm_installed_package_origins() {
+    let cache = INSTALLED_ORIGINS.get_or_init(|| Mutex::new(None));
+    let mut cached = lock_installed_origins(cache);
+    if cached.is_none() {
+        *cached = Some(query_installed_package_origins());
+    }
+}
+
 /// Installed RPMs whose recorded source repository matches the supplied COPR ID.
 /// DNF metadata can be unavailable offline; callers receive an explicit error.
 pub fn installed_packages_from_repository(repository_id: &str) -> Result<Vec<String>, String> {
     if !is_safe_repository_id(repository_id) {
         return Err("Invalid repository ID.".to_string());
     }
+    warm_installed_package_origins();
     let cache = INSTALLED_ORIGINS.get_or_init(|| Mutex::new(None));
-    let mut cached = lock_installed_origins(cache);
-    if cached.is_none() {
-        *cached = Some(query_installed_package_origins());
-    }
+    let cached = lock_installed_origins(cache);
     match cached.as_ref().expect("cache initialized") {
         Ok(origins) => Ok(origins.get(repository_id).cloned().unwrap_or_default()),
         Err(error) => Err(error.clone()),

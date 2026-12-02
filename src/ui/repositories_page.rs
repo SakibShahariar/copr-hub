@@ -166,7 +166,14 @@ fn refresh_repositories_with_notice(
     let list = list.clone();
     let feedback = feedback.clone();
     gtk::glib::MainContext::default().spawn_local(async move {
-        let response = gtk::gio::spawn_blocking(system::scan_copr_repositories).await;
+        let response = gtk::gio::spawn_blocking(|| {
+            let scan = system::scan_copr_repositories();
+            // Prime the shared DNF origin cache here so repository rows can read
+            // it without contending on a mutex or launching duplicate commands.
+            system::warm_installed_package_origins();
+            scan
+        })
+        .await;
         let mut notices = Vec::new();
         match response {
             Ok(Ok(scan)) => {
