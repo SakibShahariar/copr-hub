@@ -267,9 +267,11 @@ pub(super) fn build_saved_page(
     content.append(&backup_group);
 
     export.connect_clicked({
+        let export_button = export.clone();
         let parent = parent.clone();
         let feedback = feedback.clone();
         move |_| {
+            export_button.set_sensitive(false);
             let dialog = gtk::FileChooserNative::new(
                 Some("Export saved projects"),
                 Some(&parent),
@@ -279,19 +281,41 @@ pub(super) fn build_saved_page(
             );
             dialog.set_current_name("copr-hub-saved-projects.json");
             dialog.connect_response({
+                let export_button = export_button.clone();
                 let feedback = feedback.clone();
                 move |dialog, response| {
                     if response == gtk::ResponseType::Accept {
                         match dialog.file().and_then(|file| file.path()) {
-                            Some(path) => match favorites::export_to(&path) {
-                                Ok(count) => feedback.set_text(&format!(
-                                    "Exported {count} saved project(s) to {}.",
-                                    path.display()
-                                )),
-                                Err(error) => feedback.set_text(&error),
-                            },
-                            None => feedback.set_text("Could not access the selected export path."),
+                            Some(path) => {
+                                feedback.set_text("Exporting saved projects…");
+                                let export_button = export_button.clone();
+                                let feedback = feedback.clone();
+                                let export_path = path.clone();
+                                gtk::glib::MainContext::default().spawn_local(async move {
+                                    let result = gtk::gio::spawn_blocking(move || {
+                                        favorites::export_to(&export_path)
+                                    })
+                                    .await;
+                                    export_button.set_sensitive(true);
+                                    match result {
+                                        Ok(Ok(count)) => feedback.set_text(&format!(
+                                            "Exported {count} saved project(s) to {}.",
+                                            path.display()
+                                        )),
+                                        Ok(Err(error)) => feedback.set_text(&error),
+                                        Err(_) => feedback.set_text(
+                                            "The background export task failed unexpectedly.",
+                                        ),
+                                    }
+                                });
+                            }
+                            None => {
+                                feedback.set_text("Could not access the selected export path.");
+                                export_button.set_sensitive(true);
+                            }
                         }
+                    } else {
+                        export_button.set_sensitive(true);
                     }
                     dialog.destroy();
                 }
@@ -327,8 +351,23 @@ pub(super) fn build_saved_page(
                 move |dialog, response| {
                     if response == gtk::ResponseType::Accept {
                         match dialog.file().and_then(|file| file.path()) {
-                            Some(path) => match favorites::preview_import(&path) {
-                                Ok(preview) => {
+                            Some(path) => {
+                                let generation = generation.clone();
+                                let navigation = navigation.clone();
+                                let status = status.clone();
+                                let parent = parent.clone();
+                                let list = list.clone();
+                                let feedback = feedback.clone();
+                                let import_button = import_button.clone();
+                                feedback.set_text("Previewing saved-project backup…");
+                                gtk::glib::MainContext::default().spawn_local(async move {
+                                    let preview_path = path.clone();
+                                    let result = gtk::gio::spawn_blocking(move || {
+                                        favorites::preview_import(&preview_path)
+                                    })
+                                    .await;
+                                    match result {
+                                        Ok(Ok(preview)) => {
                                     let confirmation = adw::AlertDialog::builder()
                                         .heading("Preview import changes")
                                         .body(format!(
@@ -408,11 +447,17 @@ pub(super) fn build_saved_page(
                                     );
                                     confirmation.present(Some(&parent));
                                 }
-                                Err(error) => {
-                                    feedback.set_text(&format!("Import preview failed: {error}"));
-                                    import_button.set_sensitive(true);
-                                }
-                            },
+                                        Ok(Err(error)) => {
+                                            feedback.set_text(&format!("Import preview failed: {error}"));
+                                            import_button.set_sensitive(true);
+                                        }
+                                        Err(_) => {
+                                            feedback.set_text("The background preview task failed unexpectedly.");
+                                            import_button.set_sensitive(true);
+                                        }
+                                    }
+                                });
+                            }
                             None => {
                                 feedback.set_text("Could not access the selected backup file.");
                                 import_button.set_sensitive(true);
