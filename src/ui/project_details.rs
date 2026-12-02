@@ -79,6 +79,7 @@ fn populate_project_details(
     initial_scroll_position: f64,
 ) {
     let snapshot_state = SnapshotState::load(project);
+    let initial_monitor = snapshot_state.get().and_then(|snapshot| snapshot.monitor);
     let content = gtk::Box::new(gtk::Orientation::Vertical, 16);
     content.set_margin_top(24);
     content.set_margin_bottom(24);
@@ -578,8 +579,7 @@ fn populate_project_details(
                 " · cached snapshot"
             };
             status.set_text(&format!(
-                "{} · Offline-capable data: {cache_note}{stale_note}",
-                status.text()
+                "Showing cached build data ({cache_note}{stale_note}) until the live refresh completes."
             ));
         }
         if let Some(release) = snapshot.upstream_release.as_ref() {
@@ -618,6 +618,7 @@ fn populate_project_details(
         let last_checked = last_checked.clone();
         let project_data = project_for_snapshot.clone();
         let snapshot_state = snapshot_state.clone();
+        let initial_monitor = initial_monitor.clone();
         gtk::glib::MainContext::default().spawn_local(async move {
             let fetch_owner = owner.clone();
             let fetch_name = name.clone();
@@ -674,19 +675,25 @@ fn populate_project_details(
                     }
                 }
             };
+            let monitor_changed = match &response {
+                Ok(monitor) => Some(monitor.clone()) != initial_monitor,
+                Err(_) => true,
+            };
             *monitor_state.borrow_mut() = Some(response);
             let response = monitor_state.borrow().clone();
             let release = release_state.borrow().clone();
             if let Some(response) = response {
-                render_project_monitor(
-                    &parent,
-                    &packages,
-                    (&status, &compatibility_status),
-                    &intelligence,
-                    &matrix,
-                    response,
-                    release.as_ref().zip(homepage.as_deref()),
-                );
+                if monitor_changed {
+                    render_project_monitor(
+                        &parent,
+                        &packages,
+                        (&status, &compatibility_status),
+                        &intelligence,
+                        &matrix,
+                        response,
+                        release.as_ref().zip(homepage.as_deref()),
+                    );
+                }
                 if let Some(note) = cache_note {
                     status.set_text(&format!("{} · {note}", status.text()));
                 }
@@ -808,19 +815,33 @@ fn populate_project_details(
                 }
             };
             update_last_checked(&last_checked, &snapshot_state);
+            let release_changed = release_state.borrow().as_ref().map(|previous| {
+                (
+                    previous.version.as_str(),
+                    previous.stale_cache,
+                    previous.prerelease,
+                )
+            }) != release.as_ref().map(|next| {
+                (
+                    next.version.as_str(),
+                    next.stale_cache,
+                    next.prerelease,
+                )
+            });
             *release_state.borrow_mut() = release;
-            let response = monitor_state.borrow().clone();
-            let release = release_state.borrow().clone();
-            if let Some(response) = response {
-                render_project_monitor(
-                    &parent,
-                    &packages,
-                    (&status, &compatibility_status),
-                    &intelligence,
-                    &matrix,
-                    response,
-                    release.as_ref().zip(homepage_for_comparison.as_deref()),
-                );
+            if release_changed {
+                if let Some(response) = monitor_state.borrow().clone() {
+                    let release = release_state.borrow().clone();
+                    render_project_monitor(
+                        &parent,
+                        &packages,
+                        (&status, &compatibility_status),
+                        &intelligence,
+                        &matrix,
+                        response,
+                        release.as_ref().zip(homepage_for_comparison.as_deref()),
+                    );
+                }
             }
         });
     }
@@ -1262,10 +1283,6 @@ fn format_build_timestamp(timestamp: i64) -> Option<String> {
 }
 
 fn render_build_target_matrix(matrix: &gtk::Grid, packages: &[copr::MonitoredPackage]) {
-    while let Some(child) = matrix.first_child() {
-        matrix.remove(&child);
-    }
-
     let targets: std::collections::BTreeSet<String> = packages
         .iter()
         .flat_map(|package| package.chroots.keys().cloned())

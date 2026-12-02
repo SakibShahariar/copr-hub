@@ -144,7 +144,7 @@ struct ProjectListResponse {
     items: Vec<CoprProject>,
 }
 
-#[derive(Debug, Clone, Deserialize, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, serde::Serialize)]
 pub struct ProjectMonitor {
     #[serde(default)]
     pub packages: Vec<MonitoredPackage>,
@@ -185,7 +185,7 @@ pub fn fedora_compatibility(
     }
 }
 
-#[derive(Debug, Clone, Deserialize, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, serde::Serialize)]
 pub struct ProjectBuildSummary {
     #[serde(default)]
     pub state: Option<String>,
@@ -229,14 +229,14 @@ pub struct BuildSourcePackage {
     pub version: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, serde::Serialize)]
 pub struct MonitoredPackage {
     pub name: String,
     #[serde(default)]
     pub chroots: HashMap<String, ChrootBuild>,
 }
 
-#[derive(Debug, Clone, Deserialize, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, serde::Serialize)]
 pub struct ChrootBuild {
     #[serde(default)]
     pub state: Option<String>,
