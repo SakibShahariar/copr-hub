@@ -321,8 +321,15 @@ pub struct ImportPreview {
     pub new_projects: usize,
 }
 
+/// A validated backup snapshot that can be imported without rereading the file.
+#[derive(Clone)]
+pub struct ValidatedImport {
+    pub preview: ImportPreview,
+    pub(crate) projects: Vec<CoprProject>,
+}
+
 /// Validate an import file and report the merge impact without changing saved data.
-pub fn preview_import(path: &std::path::Path) -> Result<ImportPreview, String> {
+pub fn preview_import(path: &std::path::Path) -> Result<ValidatedImport, String> {
     let metadata = fs::metadata(path)
         .map_err(|error| concise_error("Could not inspect the selected backup", error))?;
     if metadata.len() > MAX_BACKUP_BYTES as u64 {
@@ -333,9 +340,10 @@ pub fn preview_import(path: &std::path::Path) -> Result<ImportPreview, String> {
     }
     let contents = fs::read_to_string(path)
         .map_err(|error| concise_error("Could not read the selected backup", error))?;
-    let imported = parse_backup(&contents)?;
+    let projects = parse_backup(&contents)?;
     let existing = load()?;
-    Ok(preview_counts(&imported, &existing))
+    let preview = preview_counts(&projects, &existing);
+    Ok(ValidatedImport { preview, projects })
 }
 
 fn preview_counts(imported: &[CoprProject], existing: &[CoprProject]) -> ImportPreview {
@@ -365,20 +373,9 @@ fn preview_counts(imported: &[CoprProject], existing: &[CoprProject]) -> ImportP
     }
 }
 
-/// Import a JSON backup, merging by owner/project identity without duplicating entries.
-pub fn import_from(path: &std::path::Path) -> Result<usize, String> {
-    let metadata = fs::metadata(path)
-        .map_err(|error| concise_error("Could not inspect the selected backup", error))?;
-    if metadata.len() > MAX_BACKUP_BYTES as u64 {
-        return Err(format!(
-            "The saved-project backup is larger than the {} MiB import limit.",
-            MAX_BACKUP_BYTES / (1024 * 1024)
-        ));
-    }
-    let contents = fs::read_to_string(path)
-        .map_err(|error| concise_error("Could not read the selected backup", error))?;
-    let imported = parse_backup(&contents)?;
-
+/// Import a previously validated backup snapshot, so the applied result cannot
+/// drift from the preview that the user confirmed.
+pub fn import_validated(validated: ValidatedImport) -> Result<usize, String> {
     with_favorites_lock(|| {
         let path = favorites_path();
         let parent = path
@@ -388,7 +385,7 @@ pub fn import_from(path: &std::path::Path) -> Result<usize, String> {
             .map_err(|error| concise_error("Could not create saved-projects directory", error))?;
 
         let mut projects = load_unlocked()?;
-        let added = merge_projects(&mut projects, imported);
+        let added = merge_projects(&mut projects, validated.projects);
         ensure_saved_project_limit(projects.len()).map_err(|_| {
             format!(
                 "Import would exceed the {MAX_SAVED_PROJECTS}-project saved-list limit; no changes were saved."
@@ -703,5 +700,17 @@ mod tests {
         );
         assert_eq!(message, "Could not open saved projects");
         assert!(!message.contains("Permission denied"));
+    }
+
+    #[test]
+    fn validated_import_applies_previewed_counts() {
+        let incoming = vec![project("alice", "demo"), project("bob", "other")];
+        let existing = vec![project("alice", "demo")];
+        let preview = preview_counts(&incoming, &existing);
+        assert_eq!(preview.new_projects, 1);
+
+        let mut projects = existing;
+        let added = merge_projects(&mut projects, incoming);
+        assert_eq!(added, preview.new_projects);
     }
 }

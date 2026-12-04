@@ -380,10 +380,10 @@ pub(super) fn build_saved_page(
                                         .heading("Preview import changes")
                                         .body(format!(
                                             "{} project entries in backup\n{} new project(s) will be added\n{} already saved locally\n{} duplicate entry/entries within the backup will be skipped\n\nYour current saved projects will be preserved.",
-                                            preview.incoming,
-                                            preview.new_projects,
-                                            preview.already_saved,
-                                            preview.duplicate_in_backup
+                                            preview.preview.incoming,
+                                            preview.preview.new_projects,
+                                            preview.preview.already_saved,
+                                            preview.preview.duplicate_in_backup
                                         ))
                                         .build();
                                     confirmation.add_response("cancel", "Cancel");
@@ -410,7 +410,7 @@ pub(super) fn build_saved_page(
                                             let list = list.clone();
                                             let feedback = feedback.clone();
                                             let import_button = import_button.clone();
-                                            let path = path.clone();
+                                            let validated = preview;
                                             move |confirmation, _response| {
                                                 confirmation.close();
                                                 feedback.set_text("Importing saved projects…");
@@ -421,10 +421,10 @@ pub(super) fn build_saved_page(
                                                 let list = list.clone();
                                                 let feedback = feedback.clone();
                                                 let import_button = import_button.clone();
-                                                let path = path.clone();
+                                                let validated = validated.clone();
                                                 gtk::glib::MainContext::default().spawn_local(async move {
                                                     let result = gtk::gio::spawn_blocking(move || {
-                                                        favorites::import_from(&path)
+                                                        favorites::import_validated(validated)
                                                     })
                                                     .await;
                                                     import_button.set_sensitive(true);
