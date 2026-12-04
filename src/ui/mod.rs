@@ -313,7 +313,9 @@ fn check_saved_projects() -> Vec<(String, String, String)> {
                             break;
                         }
                         let project = &projects[index];
-                        let (monitor, history) = match copr::fetch_project_monitor_with_history(
+                        // Monitoring uses one no-retry monitor request per project;
+                        // full build history stays on-demand in the details view.
+                        let monitor = match copr::fetch_project_monitor_for_monitoring(
                             &project.owner,
                             &project.name,
                         ) {
@@ -348,7 +350,7 @@ fn check_saved_projects() -> Vec<(String, String, String)> {
                         let _ = snapshots::save_monitoring_data(
                             project,
                             monitor.clone(),
-                            history,
+                            None,
                             cached_release,
                         );
                         if let Ok(mut slot) = slots[index].lock() {

@@ -336,9 +336,13 @@ fn typed_service_response_error(error: reqwest::Error, operation: &str) -> CoprE
     CoprError::new(kind, service_status_message(status, operation))
 }
 
-fn send_with_retry_typed(
+fn send_with_retry_typed_opt(
     request: reqwest::blocking::RequestBuilder,
+    retry: bool,
 ) -> Result<reqwest::blocking::Response, CoprError> {
+    if !retry {
+        return request.send().map_err(typed_request_error);
+    }
     let retry_request = request.try_clone();
     match request.send() {
         Ok(response) if is_retryable_status(response.status()) && retry_request.is_some() => {
@@ -517,6 +521,29 @@ pub fn search_projects_page(pattern: &str, offset: usize) -> Result<ProjectSearc
 }
 
 /// Fetch recent real project build records for a chronological build timeline.
+fn sort_build_history(builds: &mut [ProjectBuildEvent]) {
+    builds.sort_by_key(|build| {
+        std::cmp::Reverse((
+            build
+                .submitted_on
+                .or(build.started_on)
+                .or(build.ended_on)
+                .unwrap_or(0),
+            build.id.unwrap_or(0),
+        ))
+    });
+}
+
+#[cfg(test)]
+fn build_summary_from_event(build: &ProjectBuildEvent) -> ProjectBuildSummary {
+    ProjectBuildSummary {
+        state: build.state.clone(),
+        started_on: build.started_on,
+        ended_on: build.ended_on,
+        submitted_on: build.submitted_on,
+    }
+}
+
 pub fn fetch_project_build_history(
     owner: &str,
     project: &str,
@@ -545,33 +572,22 @@ pub fn fetch_project_build_history(
         .json()
         .map_err(|error| format!("Could not read project build history: {error}"))?;
     let mut builds = result.builds;
-    builds.sort_by(|left, right| {
-        right
-            .submitted_on
-            .or(right.started_on)
-            .or(right.ended_on)
-            .unwrap_or(0)
-            .cmp(
-                &left
-                    .submitted_on
-                    .or(left.started_on)
-                    .or(left.ended_on)
-                    .unwrap_or(0),
-            )
-    });
+    sort_build_history(&mut builds);
     Ok(builds)
 }
 
-fn fetch_project_monitor_data_typed(
+fn fetch_project_monitor_data_typed_opt(
     owner: &str,
     project: &str,
+    retry: bool,
 ) -> Result<ProjectMonitor, CoprError> {
     validate_project_identity(owner, project)
         .map_err(|message| CoprError::new(CoprErrorKind::InvalidInput, message))?;
-    let response = send_with_retry_typed(
+    let response = send_with_retry_typed_opt(
         client_for_monitoring()?
             .get(format!("{COPR_API_BASE}/monitor"))
             .query(&[("ownername", owner), ("projectname", project)]),
+        retry,
     )?
     .error_for_status()
     .map_err(|error| typed_service_response_error(error, "project"))?;
@@ -582,6 +598,21 @@ fn fetch_project_monitor_data_typed(
             format!("Could not read the project build information: {error}"),
         )
     })
+}
+
+fn fetch_project_monitor_data_typed(
+    owner: &str,
+    project: &str,
+) -> Result<ProjectMonitor, CoprError> {
+    fetch_project_monitor_data_typed_opt(owner, project, true)
+}
+
+/// Monitoring-sweep lookup: one request, no retry, no build-history follow-up.
+pub(crate) fn fetch_project_monitor_for_monitoring(
+    owner: &str,
+    project: &str,
+) -> Result<ProjectMonitor, CoprError> {
+    fetch_project_monitor_data_typed_opt(owner, project, false)
 }
 
 fn fetch_project_monitor_data(owner: &str, project: &str) -> Result<ProjectMonitor, String> {
@@ -604,36 +635,6 @@ fn fetch_latest_build(owner: &str, project: &str) -> Result<Option<ProjectBuildS
     .json::<BuildListResponse>()
     .map_err(|error| format!("Could not read recent build information: {error}"))?;
     Ok(response.builds.into_iter().next())
-}
-
-fn build_summary_from_event(build: &ProjectBuildEvent) -> ProjectBuildSummary {
-    ProjectBuildSummary {
-        state: build.state.clone(),
-        started_on: build.started_on,
-        ended_on: build.ended_on,
-        submitted_on: build.submitted_on,
-    }
-}
-
-/// Fetch monitor and build history together so monitoring can reuse the history
-/// response for the latest-build freshness summary.
-pub(crate) fn fetch_project_monitor_with_history(
-    owner: &str,
-    project: &str,
-) -> Result<(ProjectMonitor, Option<Vec<ProjectBuildEvent>>), CoprError> {
-    let mut monitor = fetch_project_monitor_data_typed(owner, project)?;
-    match fetch_project_build_history(owner, project) {
-        Ok(history) => {
-            monitor.latest_build = history.first().map(build_summary_from_event);
-            Ok((monitor, Some(history)))
-        }
-        Err(_) => {
-            // Preserve monitor results when history is unavailable. Fall back to
-            // the small latest-build request used by standalone monitor lookups.
-            monitor.latest_build = fetch_latest_build(owner, project).ok().flatten();
-            Ok((monitor, None))
-        }
-    }
 }
 
 pub fn fetch_project_monitor(owner: &str, project: &str) -> Result<ProjectMonitor, String> {
@@ -1127,6 +1128,25 @@ mod tests {
         assert_eq!(
             fedora_compatibility(&empty, Some(44)),
             FedoraCompatibility::Unknown
+        );
+    }
+
+    #[test]
+    fn build_history_sort_uses_id_when_timestamps_are_missing() {
+        let build = |id| ProjectBuildEvent {
+            id,
+            state: None,
+            submitted_on: None,
+            started_on: None,
+            ended_on: None,
+            chroots: Vec::new(),
+            source_package: None,
+        };
+        let mut builds = vec![build(Some(1)), build(Some(5)), build(None)];
+        sort_build_history(&mut builds);
+        assert_eq!(
+            builds.iter().map(|build| build.id).collect::<Vec<_>>(),
+            vec![Some(5), Some(1), None]
         );
     }
 }

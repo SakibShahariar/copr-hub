@@ -262,9 +262,13 @@ fn upstream_status_error(
 }
 
 /// Retry one time for temporary upstream failures; release lookups are safe GET requests.
-fn send_with_retry(
+fn send_with_retry_opt(
     request: reqwest::blocking::RequestBuilder,
+    retry: bool,
 ) -> Result<reqwest::blocking::Response, reqwest::Error> {
+    if !retry {
+        return request.send();
+    }
     let retry_request = request.try_clone();
     match request.send() {
         Ok(response)
@@ -339,7 +343,7 @@ fn repository_parts(homepage: &str) -> Option<(String, String, bool)> {
 }
 
 pub fn latest_release(homepage: &str) -> Result<Option<UpstreamRelease>, String> {
-    latest_release_internal(homepage, true)
+    latest_release_internal(homepage, true, true)
 }
 
 /// Look up release metadata without writing the persistent cache after each project.
@@ -347,7 +351,7 @@ pub fn latest_release(homepage: &str) -> Result<Option<UpstreamRelease>, String>
 pub fn latest_release_for_monitoring_batch(
     homepage: &str,
 ) -> Result<Option<UpstreamRelease>, String> {
-    latest_release_internal(homepage, false)
+    latest_release_internal(homepage, false, false)
 }
 
 pub fn flush_persistent_cache() {
@@ -369,6 +373,7 @@ fn run_cache_batch<T>(operation: impl FnOnce() -> T, flush: impl FnOnce()) -> T 
 fn latest_release_internal(
     homepage: &str,
     persist_after_fetch: bool,
+    retry: bool,
 ) -> Result<Option<UpstreamRelease>, String> {
     let Some((owner, repo, is_gitlab)) = repository_parts(homepage) else {
         return Ok(None);
@@ -394,14 +399,17 @@ fn latest_release_internal(
         None
     };
 
-    let result = fetch_release(&owner, &repo, is_gitlab);
-    if let Ok(release) = &result {
+    let result = fetch_release_opt(&owner, &repo, is_gitlab, retry);
+    if let Some(release) = cached_release(&result) {
         if let Ok(mut cache) = cache.lock() {
-            insert_release_cache_entry(&mut cache, key, release.clone(), SystemTime::now());
+            insert_release_cache_entry(&mut cache, key, Some(release), SystemTime::now());
         }
         if persist_after_fetch {
             save_persistent_cache();
         }
+        return result;
+    }
+    if result.is_ok() {
         return result;
     }
 
@@ -410,6 +418,10 @@ fn latest_release_internal(
         return Ok(Some(release));
     }
     result
+}
+
+fn cached_release(result: &Result<Option<UpstreamRelease>, String>) -> Option<UpstreamRelease> {
+    result.as_ref().ok().and_then(|release| release.clone())
 }
 
 fn insert_release_cache_entry(
@@ -465,10 +477,11 @@ fn stale_cache_fallback(
     Some(release)
 }
 
-fn fetch_release(
+fn fetch_release_opt(
     owner: &str,
     repo: &str,
     is_gitlab: bool,
+    retry: bool,
 ) -> Result<Option<UpstreamRelease>, String> {
     let client = client()?;
     if is_gitlab {
@@ -482,7 +495,7 @@ fn fetch_release(
             .push("releases")
             .push("permalink")
             .push("latest");
-        let response = send_with_retry(client.get(endpoint))
+        let response = send_with_retry_opt(client.get(endpoint), retry)
             .map_err(|error| format!("GitLab release lookup failed: {error}"))?;
         if response.status() == reqwest::StatusCode::NOT_FOUND {
             return Ok(None);
@@ -512,7 +525,7 @@ fn fetch_release(
     }
 
     let endpoint = format!("https://api.github.com/repos/{owner}/{repo}/releases/latest");
-    let response = send_with_retry(client.get(endpoint))
+    let response = send_with_retry_opt(client.get(endpoint), retry)
         .map_err(|error| format!("GitHub release lookup failed: {error}"))?;
     if response.status() == reqwest::StatusCode::NOT_FOUND {
         return Ok(None);
@@ -635,11 +648,20 @@ fn parse_numeric_version(value: &str, is_package_version: bool) -> Option<Vec<u6
 }
 
 fn date_to_epoch_days(value: &str) -> Option<i64> {
-    let mut parts = value.split('-');
-    let year = parts.next()?.parse::<i64>().ok()?;
-    let month = parts.next()?.parse::<i64>().ok()?;
-    let day = parts.next()?.get(..2)?.parse::<i64>().ok()?;
-    if parts.next().is_some() || !(1..=12).contains(&month) {
+    let bytes = value.as_bytes();
+    if bytes.len() < 10 || bytes.get(4) != Some(&b'-') || bytes.get(7) != Some(&b'-') {
+        return None;
+    }
+    if bytes
+        .get(10)
+        .is_some_and(|next| !matches!(next, b'T' | b't' | b' '))
+    {
+        return None;
+    }
+    let year = value.get(..4)?.parse::<i64>().ok()?;
+    let month = value.get(5..7)?.parse::<i64>().ok()?;
+    let day = value.get(8..10)?.parse::<i64>().ok()?;
+    if !(1..=12).contains(&month) {
         return None;
     }
 
@@ -668,8 +690,7 @@ fn release_is_older_than(
     now_unix_seconds: u64,
     threshold_days: u64,
 ) -> Option<bool> {
-    let date = published_at?.get(..10)?;
-    let published_days = date_to_epoch_days(date)?;
+    let published_days = date_to_epoch_days(published_at?)?;
     let current_days = (now_unix_seconds / 86_400) as i64;
     if published_days > current_days {
         return Some(false);
@@ -928,7 +949,7 @@ mod tests {
 
     #[test]
     fn retries_a_transient_server_response_once() {
-        use super::send_with_retry;
+        use super::send_with_retry_opt;
         use std::io::{Read, Write};
         use std::net::TcpListener;
 
@@ -947,8 +968,9 @@ mod tests {
             }
         });
 
-        let response = send_with_retry(
+        let response = send_with_retry_opt(
             reqwest::blocking::Client::new().get(format!("http://{address}/release")),
+            true,
         )
         .unwrap();
 
@@ -1035,6 +1057,15 @@ mod tests {
             Some(true)
         );
         assert_eq!(release_is_older_than(None, now, 365), None);
+        assert_eq!(
+            release_is_older_than(Some("2025-01-01"), now, 365),
+            Some(true)
+        );
+        assert_eq!(
+            release_is_older_than(Some("2025-01-01 12:30:00+00:00"), now, 365),
+            Some(true)
+        );
+        assert_eq!(release_is_older_than(Some("01/01/2025"), now, 365), None);
         assert_eq!(release_is_older_than(Some("not-a-date"), now, 365), None);
         assert_eq!(
             release_is_older_than(Some("2025-02-30T00:00:00Z"), now, 365),
@@ -1050,6 +1081,25 @@ mod tests {
         assert_eq!(
             repository_parts("https://github.com/owner/project/-/tree/main"),
             Some(("owner".into(), "project".into(), false))
+        );
+    }
+
+    #[test]
+    fn negative_release_results_are_not_cacheable() {
+        use super::{cached_release, UpstreamRelease};
+        let release = UpstreamRelease {
+            version: "v1.2.3".into(),
+            name: "Release 1.2.3".into(),
+            published_at: None,
+            url: None,
+            stale_cache: false,
+            prerelease: false,
+        };
+        assert!(cached_release(&Ok(None)).is_none());
+        assert!(cached_release(&Err("network".into())).is_none());
+        assert_eq!(
+            cached_release(&Ok(Some(release))).map(|r| r.version),
+            Some("v1.2.3".into())
         );
     }
 }
