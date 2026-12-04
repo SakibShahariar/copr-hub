@@ -60,6 +60,11 @@ fn with_favorites_lock<T>(operation: impl FnOnce() -> T) -> T {
     operation()
 }
 
+fn concise_error(message: &str, error: impl std::fmt::Display) -> String {
+    eprintln!("{message}: {error}");
+    message.to_string()
+}
+
 fn homepage_is_valid(value: &str) -> bool {
     value.len() <= 4096
         && reqwest::Url::parse(value)
@@ -138,7 +143,7 @@ fn load_unlocked() -> Result<Vec<CoprProject>, String> {
         }
         Ok(_) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(error) => return Err(format!("Could not inspect saved projects: {error}")),
+        Err(error) => return Err(concise_error("Could not inspect saved projects", error)),
     }
     match fs::read_to_string(&path) {
         Ok(contents) => {
@@ -155,20 +160,20 @@ fn load_unlocked() -> Result<Vec<CoprProject>, String> {
             Ok(projects)
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
-        Err(error) => Err(format!("Could not open saved projects: {error}")),
+        Err(error) => Err(concise_error("Could not open saved projects", error)),
     }
 }
 
 fn saved_file_is_valid(path: &std::path::Path) -> Result<bool, String> {
     let metadata = fs::metadata(path)
-        .map_err(|error| format!("Could not inspect saved-project data: {error}"))?;
+        .map_err(|error| concise_error("Could not inspect saved-project data", error))?;
     if metadata.len() > MAX_SAVED_FILE_BYTES {
         return Ok(false);
     }
     let contents = match fs::read_to_string(path) {
         Ok(contents) => contents,
         Err(error) if error.kind() == std::io::ErrorKind::InvalidData => return Ok(false),
-        Err(error) => return Err(format!("Could not read saved-project data: {error}")),
+        Err(error) => return Err(concise_error("Could not read saved-project data", error)),
     };
     let Ok(mut projects) = serde_json::from_str::<Vec<CoprProject>>(&contents) else {
         return Ok(false);
@@ -185,7 +190,7 @@ fn preserve_invalid_saved_file(path: &std::path::Path) -> Result<PathBuf, String
         return Err("The saved-project file is valid; no recovery is needed.".to_string());
     }
     storage::preserve_corrupt_file(path)
-        .map_err(|error| format!("Could not preserve the damaged saved-project file: {error}"))
+        .map_err(|error| concise_error("Could not preserve the damaged saved-project file", error))
 }
 
 /// Preserve invalid saved-project data under a timestamped name before starting fresh.
@@ -208,8 +213,9 @@ fn parse_backup(contents: &str) -> Result<Vec<CoprProject>, String> {
             MAX_BACKUP_BYTES / (1024 * 1024)
         ));
     }
-    let mut imported: Vec<CoprProject> = serde_json::from_str(contents)
-        .map_err(|error| format!("This is not a valid Copr Hub saved-project backup: {error}"))?;
+    let mut imported: Vec<CoprProject> = serde_json::from_str(contents).map_err(|error| {
+        concise_error("This is not a valid Copr Hub saved-project backup.", error)
+    })?;
     for project in &mut imported {
         sanitize_project_metadata(project);
     }
@@ -270,7 +276,7 @@ pub fn toggle(project: &CoprProject) -> Result<bool, String> {
             .parent()
             .ok_or_else(|| "Could not determine the saved-projects directory.".to_string())?;
         fs::create_dir_all(parent)
-            .map_err(|error| format!("Could not create saved-projects directory: {error}"))?;
+            .map_err(|error| concise_error("Could not create saved-projects directory", error))?;
 
         let mut projects = load_unlocked()?;
         let already_saved = projects
@@ -285,10 +291,10 @@ pub fn toggle(project: &CoprProject) -> Result<bool, String> {
         let saved = toggle_in_list(&mut projects, &project);
         ensure_saved_project_limit(projects.len())?;
         let contents = serde_json::to_vec_pretty(&projects)
-            .map_err(|error| format!("Could not encode saved projects: {error}"))?;
+            .map_err(|error| concise_error("Could not encode saved projects", error))?;
         ensure_saved_file_size(contents.len())?;
         storage::atomic_write(&path, &contents)
-            .map_err(|error| format!("Could not save project list: {error}"))?;
+            .map_err(|error| concise_error("Could not save project list", error))?;
         clear_saved_keys();
         Ok(saved)
     })
@@ -299,9 +305,9 @@ pub fn export_to(path: &std::path::Path) -> Result<usize, String> {
     with_favorites_lock(|| {
         let projects = load_unlocked()?;
         let contents = serde_json::to_vec_pretty(&projects)
-            .map_err(|error| format!("Could not encode saved projects: {error}"))?;
+            .map_err(|error| concise_error("Could not encode saved projects", error))?;
         storage::atomic_write(path, &contents)
-            .map_err(|error| format!("Could not export saved projects: {error}"))?;
+            .map_err(|error| concise_error("Could not export saved projects", error))?;
         Ok(projects.len())
     })
 }
@@ -318,7 +324,7 @@ pub struct ImportPreview {
 /// Validate an import file and report the merge impact without changing saved data.
 pub fn preview_import(path: &std::path::Path) -> Result<ImportPreview, String> {
     let metadata = fs::metadata(path)
-        .map_err(|error| format!("Could not inspect the selected backup: {error}"))?;
+        .map_err(|error| concise_error("Could not inspect the selected backup", error))?;
     if metadata.len() > MAX_BACKUP_BYTES as u64 {
         return Err(format!(
             "The saved-project backup is larger than the {} MiB import limit.",
@@ -326,7 +332,7 @@ pub fn preview_import(path: &std::path::Path) -> Result<ImportPreview, String> {
         ));
     }
     let contents = fs::read_to_string(path)
-        .map_err(|error| format!("Could not read the selected backup: {error}"))?;
+        .map_err(|error| concise_error("Could not read the selected backup", error))?;
     let imported = parse_backup(&contents)?;
     let existing = load()?;
     Ok(preview_counts(&imported, &existing))
@@ -362,7 +368,7 @@ fn preview_counts(imported: &[CoprProject], existing: &[CoprProject]) -> ImportP
 /// Import a JSON backup, merging by owner/project identity without duplicating entries.
 pub fn import_from(path: &std::path::Path) -> Result<usize, String> {
     let metadata = fs::metadata(path)
-        .map_err(|error| format!("Could not inspect the selected backup: {error}"))?;
+        .map_err(|error| concise_error("Could not inspect the selected backup", error))?;
     if metadata.len() > MAX_BACKUP_BYTES as u64 {
         return Err(format!(
             "The saved-project backup is larger than the {} MiB import limit.",
@@ -370,7 +376,7 @@ pub fn import_from(path: &std::path::Path) -> Result<usize, String> {
         ));
     }
     let contents = fs::read_to_string(path)
-        .map_err(|error| format!("Could not read the selected backup: {error}"))?;
+        .map_err(|error| concise_error("Could not read the selected backup", error))?;
     let imported = parse_backup(&contents)?;
 
     with_favorites_lock(|| {
@@ -379,7 +385,7 @@ pub fn import_from(path: &std::path::Path) -> Result<usize, String> {
             .parent()
             .ok_or_else(|| "Could not determine the saved-projects directory.".to_string())?;
         fs::create_dir_all(parent)
-            .map_err(|error| format!("Could not create saved-projects directory: {error}"))?;
+            .map_err(|error| concise_error("Could not create saved-projects directory", error))?;
 
         let mut projects = load_unlocked()?;
         let added = merge_projects(&mut projects, imported);
@@ -389,12 +395,12 @@ pub fn import_from(path: &std::path::Path) -> Result<usize, String> {
             )
         })?;
         let contents = serde_json::to_vec_pretty(&projects)
-            .map_err(|error| format!("Could not encode merged saved projects: {error}"))?;
+            .map_err(|error| concise_error("Could not encode merged saved projects", error))?;
         ensure_saved_file_size(contents.len()).map_err(|_| {
             "Import would exceed the 10 MiB saved-project limit; no changes were saved.".to_string()
         })?;
         storage::atomic_write(&path, &contents)
-            .map_err(|error| format!("Could not save imported projects: {error}"))?;
+            .map_err(|error| concise_error("Could not save imported projects", error))?;
         clear_saved_keys();
         Ok(added)
     })
@@ -687,5 +693,15 @@ mod tests {
         assert_eq!(projects.len(), 1);
         assert!(toggle_in_list(&mut projects, &project("bob", "demo")));
         assert_eq!(projects.len(), 2);
+    }
+
+    #[test]
+    fn concise_errors_hide_internal_details() {
+        let message = concise_error(
+            "Could not open saved projects",
+            "Permission denied (os error 13)",
+        );
+        assert_eq!(message, "Could not open saved projects");
+        assert!(!message.contains("Permission denied"));
     }
 }
