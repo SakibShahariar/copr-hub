@@ -300,15 +300,27 @@ pub fn toggle(project: &CoprProject) -> Result<bool, String> {
     })
 }
 
-/// Export the locally saved projects as a portable JSON backup.
-pub fn export_to(path: &std::path::Path) -> Result<usize, String> {
+/// Result of an export attempt: either the written count or a request for
+/// explicit overwrite confirmation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExportOutcome {
+    Written(usize),
+    AlreadyExists,
+}
+
+/// Export the locally saved projects as a portable JSON backup. An existing
+/// file is only replaced when the caller confirms the overwrite.
+pub fn export_to(path: &std::path::Path, overwrite: bool) -> Result<ExportOutcome, String> {
     with_favorites_lock(|| {
+        if path.exists() && !overwrite {
+            return Ok(ExportOutcome::AlreadyExists);
+        }
         let projects = load_unlocked()?;
         let contents = serde_json::to_vec_pretty(&projects)
             .map_err(|error| concise_error("Could not encode saved projects", error))?;
         storage::atomic_write(path, &contents)
             .map_err(|error| concise_error("Could not export saved projects", error))?;
-        Ok(projects.len())
+        Ok(ExportOutcome::Written(projects.len()))
     })
 }
 
@@ -712,5 +724,27 @@ mod tests {
         let mut projects = existing;
         let added = merge_projects(&mut projects, incoming);
         assert_eq!(added, preview.new_projects);
+    }
+
+    #[test]
+    fn export_requires_explicit_overwrite_confirmation() {
+        let path = std::env::temp_dir().join(format!(
+            "copr-hub-export-{}-{}.json",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        assert!(matches!(
+            export_to(&path, false),
+            Ok(ExportOutcome::Written(_))
+        ));
+        assert_eq!(export_to(&path, false), Ok(ExportOutcome::AlreadyExists));
+        assert!(matches!(
+            export_to(&path, true),
+            Ok(ExportOutcome::Written(_))
+        ));
+        let _ = fs::remove_file(path);
     }
 }

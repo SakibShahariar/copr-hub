@@ -106,7 +106,7 @@ fn run_if_due_unlocked() -> Result<Option<PathBuf>, String> {
         .map_err(|e| format!("Could not create scheduled backup directory: {e}"))?;
     let timestamp = now;
     let path = directory.join(format!("saved-projects-{timestamp}.json"));
-    favorites::export_to(&path)?;
+    favorites::export_to(&path, true)?;
     config.last_backup_unix = now;
     save_config(&config)?;
     let mut backups: Vec<_> = fs::read_dir(&directory)
