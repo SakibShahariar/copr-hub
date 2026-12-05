@@ -657,6 +657,44 @@ fn fetch_latest_build(owner: &str, project: &str) -> Result<Option<ProjectBuildS
     Ok(response.builds.into_iter().next())
 }
 
+fn parse_download_count(html: &str) -> u64 {
+    let bytes = html.as_bytes();
+    let mut total = 0u64;
+    let mut search_from = 0;
+    while let Some(index) = html[search_from..].find(" downloads)") {
+        let end = search_from + index;
+        let mut start = end;
+        while start > 0 && bytes[start - 1].is_ascii_digit() {
+            start -= 1;
+        }
+        if start < end && start > 0 && bytes[start - 1] == b'(' {
+            if let Ok(count) = html[start..end].parse::<u64>() {
+                total = total.saturating_add(count);
+            }
+        }
+        search_from = end + 1;
+    }
+    total
+}
+
+/// Total package downloads reported on a COPR project's web page. The API does
+/// not expose this value, so the public HTML is the only available source.
+pub fn fetch_project_download_count(owner: &str, project: &str) -> Result<u64, String> {
+    validate_project_identity(owner, project)?;
+    let url = copr_project_url(owner, project)
+        .ok_or_else(|| "Could not prepare the COPR project URL.".to_string())?;
+    let response = client()?
+        .get(url)
+        .send()
+        .map_err(|error| format!("Could not open the COPR project page: {error}"))?
+        .error_for_status()
+        .map_err(|error| format!("Could not open the COPR project page: {error}"))?;
+    let html = response
+        .text()
+        .map_err(|error| format!("Could not read the COPR project page: {error}"))?;
+    Ok(parse_download_count(&html))
+}
+
 pub fn fetch_project_monitor(owner: &str, project: &str) -> Result<ProjectMonitor, String> {
     let mut monitor = fetch_project_monitor_data(owner, project)?;
     monitor.latest_build = fetch_latest_build(owner, project).ok().flatten();
@@ -1149,6 +1187,13 @@ mod tests {
             fedora_compatibility(&empty, Some(44)),
             FedoraCompatibility::Unknown
         );
+    }
+
+    #[test]
+    fn project_download_totals_are_parsed_from_web_page() {
+        let html = "<small>(0 downloads)</small><small>(12656 downloads)</small><small>(15097 downloads)</small>";
+        assert_eq!(super::parse_download_count(html), 27753);
+        assert_eq!(super::parse_download_count("<p>no stats</p>"), 0);
     }
 
     #[test]

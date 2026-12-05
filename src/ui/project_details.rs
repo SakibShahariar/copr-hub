@@ -122,10 +122,33 @@ fn populate_project_details(
         .subtitle(format!("@{}", project.owner))
         .build();
     owner.add_prefix(&gtk::Image::from_icon_name("avatar-default-symbolic"));
+    let downloads_row = adw::ActionRow::builder()
+        .title("Package downloads")
+        .subtitle("Checking COPR project page…")
+        .build();
+    downloads_row.add_prefix(&gtk::Image::from_icon_name("folder-download-symbolic"));
     let details = gtk::ListBox::new();
     details.add_css_class("boxed-list");
     details.append(&owner);
+    details.append(&downloads_row);
     content.append(&details);
+
+    let download_owner = project.owner.clone();
+    let download_project = project.name.clone();
+    let downloads_row = downloads_row.clone();
+    gtk::glib::MainContext::default().spawn_local(async move {
+        let result = gtk::gio::spawn_blocking(move || {
+            copr::fetch_project_download_count(&download_owner, &download_project)
+        })
+        .await;
+        match result {
+            Ok(Ok(count)) => {
+                downloads_row.set_subtitle(&format!("{count} package download(s) reported by COPR"))
+            }
+            Ok(Err(error)) => downloads_row.set_subtitle(&format!("Unavailable: {error}")),
+            Err(_) => downloads_row.set_subtitle("The background download-count lookup failed."),
+        }
+    });
 
     let project_actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     project_actions.set_hexpand(true);
