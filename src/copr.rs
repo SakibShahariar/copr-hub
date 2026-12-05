@@ -491,7 +491,25 @@ pub(crate) fn append_unique_projects(existing: &mut Vec<CoprProject>, incoming: 
     }
 }
 
+fn search_order_type(newest_first: bool) -> &'static str {
+    if newest_first {
+        "DESC"
+    } else {
+        "ASC"
+    }
+}
+
 pub fn search_projects_page(pattern: &str, offset: usize) -> Result<ProjectSearchPage, String> {
+    search_projects_page_ordered(pattern, offset, false)
+}
+
+/// COPR search has no popularity or last-update field. Its stable ordering key
+/// is the project id, so "newest first" maps to `order_type=DESC`.
+pub fn search_projects_page_ordered(
+    pattern: &str,
+    offset: usize,
+    newest_first: bool,
+) -> Result<ProjectSearchPage, String> {
     let pattern = pattern.trim();
     if pattern.is_empty() {
         return Ok(build_project_search_page(Vec::new(), offset));
@@ -502,12 +520,14 @@ pub fn search_projects_page(pattern: &str, offset: usize) -> Result<ProjectSearc
     let limit = SEARCH_LIMIT.to_string();
     let offset_value = offset;
     let offset = offset_value.to_string();
+    let order_type = search_order_type(newest_first);
     let response = client()?
         .get(format!("{COPR_API_BASE}/project/search"))
         .query(&[
             ("query", pattern),
             ("limit", limit.as_str()),
             ("offset", offset.as_str()),
+            ("order_type", order_type),
         ]);
     let response = send_with_retry(response)?
         .error_for_status()
@@ -1129,6 +1149,12 @@ mod tests {
             fedora_compatibility(&empty, Some(44)),
             FedoraCompatibility::Unknown
         );
+    }
+
+    #[test]
+    fn newest_first_maps_to_descending_copr_project_ids() {
+        assert_eq!(super::search_order_type(false), "ASC");
+        assert_eq!(super::search_order_type(true), "DESC");
     }
 
     #[test]

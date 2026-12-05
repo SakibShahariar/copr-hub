@@ -51,10 +51,15 @@ pub(super) fn build_discover_page(
 
     let sort_row = adw::ActionRow::builder()
         .title("Sort results")
-        .subtitle("Reorder the current results locally")
+        .subtitle("Most relevant and Newest first search COPR again")
         .build();
-    let sort =
-        gtk::DropDown::from_strings(&["Most relevant", "COPR order", "Project name", "Owner"]);
+    let sort = gtk::DropDown::from_strings(&[
+        "Most relevant",
+        "COPR order",
+        "Project name",
+        "Owner",
+        "Newest first",
+    ]);
     sort.set_tooltip_text(Some("Sort the current search results"));
     sort_row.add_suffix(&sort);
     search_group.add(&sort_row);
@@ -195,9 +200,14 @@ pub(super) fn build_discover_page(
             let has_more = has_more.clone();
             let load_more = load_more.clone();
             let sort = sort.clone();
+            let newest_first = sort.selected() == 4;
             gtk::glib::MainContext::default().spawn_local(async move {
                 let response = gtk::gio::spawn_blocking(move || {
-                    copr::search_projects_page(&query, 0)
+                    if newest_first {
+                        copr::search_projects_page_ordered(&query, 0, true)
+                    } else {
+                        copr::search_projects_page(&query, 0)
+                    }
                 })
                 .await;
                 search.set_sensitive(true);
@@ -257,7 +267,10 @@ pub(super) fn build_discover_page(
         let perform_search = perform_search.clone();
         move |_| perform_search()
     });
-    search_button.connect_clicked(move |_| perform_search());
+    search_button.connect_clicked({
+        let perform_search = perform_search.clone();
+        move |_| perform_search()
+    });
 
     load_more.connect_clicked({
         let navigation = navigation.clone();
@@ -294,10 +307,16 @@ pub(super) fn build_discover_page(
             let load_more = load_more.clone();
             let progress = progress.clone();
             let sort = sort.clone();
+            let newest_first = sort.selected() == 4;
             gtk::glib::MainContext::default().spawn_local(async move {
-                let response =
-                    gtk::gio::spawn_blocking(move || copr::search_projects_page(&query, offset))
-                        .await;
+                let response = gtk::gio::spawn_blocking(move || {
+                    if newest_first {
+                        copr::search_projects_page_ordered(&query, offset, true)
+                    } else {
+                        copr::search_projects_page(&query, offset)
+                    }
+                })
+                .await;
                 progress.set_visible(false);
                 search.set_sensitive(true);
                 search_button.set_sensitive(true);
@@ -367,6 +386,7 @@ pub(super) fn build_discover_page(
     });
 
     sort.connect_selected_notify({
+        let perform_search = perform_search.clone();
         let navigation = navigation.clone();
         let results = results.clone();
         let status = status.clone();
@@ -375,6 +395,12 @@ pub(super) fn build_discover_page(
         let search = search.clone();
         let sort = sort.clone();
         move |_| {
+            if sort.selected() == 4 {
+                // "Newest first" is resolved by COPR, so refresh the query
+                // instead of reordering cached rows locally.
+                perform_search();
+                return;
+            }
             if let Some(response) = latest_response.borrow().clone() {
                 render_projects(
                     &navigation,
