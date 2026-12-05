@@ -4,7 +4,8 @@ use std::io::Read;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -38,7 +39,19 @@ fn system_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
 
 /// Run a system command with a bounded lifetime while draining both output
 /// streams concurrently so a verbose child cannot block on a full pipe.
-fn output_with_timeout(command: &mut Command, timeout: Duration) -> std::io::Result<Output> {
+pub type CancelHandle = Arc<AtomicBool>;
+
+pub fn new_cancel_handle() -> CancelHandle {
+    Arc::new(AtomicBool::new(false))
+}
+
+static NO_CANCEL: AtomicBool = AtomicBool::new(false);
+
+fn output_with_timeout_cancellable(
+    command: &mut Command,
+    timeout: Duration,
+    cancel: &AtomicBool,
+) -> std::io::Result<Output> {
     let mut child = command
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -56,6 +69,14 @@ fn output_with_timeout(command: &mut Command, timeout: Duration) -> std::io::Res
     let started = Instant::now();
 
     let status = loop {
+        if cancel.load(Ordering::Relaxed) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::Interrupted,
+                "Operation cancelled by the user",
+            ));
+        }
         match child.try_wait() {
             Ok(Some(status)) => break status,
             Ok(None) if started.elapsed() < timeout => {
@@ -80,6 +101,14 @@ fn output_with_timeout(command: &mut Command, timeout: Duration) -> std::io::Res
     // A child may exit while a descendant still holds an inherited output
     // pipe open. Bound reader completion by the same deadline as the process.
     while !stdout_reader.is_finished() || !stderr_reader.is_finished() {
+        if cancel.load(Ordering::Relaxed) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::Interrupted,
+                "Operation cancelled by the user",
+            ));
+        }
         if started.elapsed() >= timeout {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::TimedOut,
@@ -100,6 +129,10 @@ fn output_with_timeout(command: &mut Command, timeout: Duration) -> std::io::Res
         stdout,
         stderr,
     })
+}
+
+fn output_with_timeout(command: &mut Command, timeout: Duration) -> std::io::Result<Output> {
+    output_with_timeout_cancellable(command, timeout, &NO_CANCEL)
 }
 
 /// Read the major Fedora release from a parsed /etc/os-release file.
@@ -809,13 +842,16 @@ pub fn copr_repository_command(repository_id: &str, enable: bool) -> Option<Stri
     Some(format!("dnf copr {action} {project_spec}"))
 }
 
-pub fn remove_copr_repository(repository_id: &str) -> Result<(), String> {
+pub fn remove_copr_repository_with_cancel(
+    repository_id: &str,
+    cancel: &AtomicBool,
+) -> Result<(), String> {
     let project_spec = copr_project_spec_from_repository_id(repository_id).ok_or_else(|| {
         "This repository ID is not a supported standard Fedora COPR project; it was left unchanged."
             .to_string()
     })?;
 
-    let output = output_with_timeout(
+    let output = output_with_timeout_cancellable(
         system_command("pkexec").args([
             DNF_EXECUTABLE,
             "--assumeyes",
@@ -824,6 +860,7 @@ pub fn remove_copr_repository(repository_id: &str) -> Result<(), String> {
             &project_spec,
         ]),
         PRIVILEGED_COMMAND_TIMEOUT,
+        cancel,
     )
     .map_err(|error| format!("Could not complete the privileged DNF removal: {error}"))?;
 
@@ -839,7 +876,11 @@ pub fn remove_copr_repository(repository_id: &str) -> Result<(), String> {
     Err(format!("DNF could not remove the repository: {details}"))
 }
 
-pub fn set_copr_repository_enabled(repository_id: &str, enabled: bool) -> Result<(), String> {
+pub fn set_copr_repository_enabled_with_cancel(
+    repository_id: &str,
+    enabled: bool,
+    cancel: &AtomicBool,
+) -> Result<(), String> {
     if !is_valid_copr_repository_id(repository_id) {
         return Err("The repository identifier is not a valid COPR repository ID.".to_string());
     }
@@ -848,9 +889,10 @@ pub fn set_copr_repository_enabled(repository_id: &str, enabled: bool) -> Result
         "{repository_id}.enabled={}",
         if enabled { "1" } else { "0" }
     );
-    let output = output_with_timeout(
+    let output = output_with_timeout_cancellable(
         system_command("pkexec").args([DNF_EXECUTABLE, "config-manager", "setopt", &setting]),
         PRIVILEGED_COMMAND_TIMEOUT,
+        cancel,
     )
     .map_err(|error| format!("Could not complete the privileged DNF repository change: {error}"))?;
 
@@ -866,7 +908,16 @@ pub fn set_copr_repository_enabled(repository_id: &str, enabled: bool) -> Result
     Err(format!("DNF could not change the repository: {details}"))
 }
 
+#[cfg(test)]
 pub fn set_package_installed(package_name: &str, install: bool) -> Result<(), String> {
+    set_package_installed_with_cancel(package_name, install, &NO_CANCEL)
+}
+
+pub fn set_package_installed_with_cancel(
+    package_name: &str,
+    install: bool,
+    cancel: &AtomicBool,
+) -> Result<(), String> {
     if !is_valid_package_name(package_name) {
         return Err("The package name contains unsupported characters.".to_string());
     }
@@ -880,10 +931,12 @@ pub fn set_package_installed(package_name: &str, install: bool) -> Result<(), St
         // insufficient to resolve the transaction.
         command.arg("--cacheonly");
     }
-    let output = output_with_timeout(command.arg(package_name), PRIVILEGED_COMMAND_TIMEOUT)
-        .map_err(|error| {
-            format!("Could not complete the privileged DNF package operation: {error}")
-        })?;
+    let output = output_with_timeout_cancellable(
+        command.arg(package_name),
+        PRIVILEGED_COMMAND_TIMEOUT,
+        cancel,
+    )
+    .map_err(|error| format!("Could not complete the privileged DNF package operation: {error}"))?;
 
     if output.status.success() {
         return Ok(());
@@ -1444,5 +1497,26 @@ enabled=0
         }
 
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn cancellable_command_stops_when_requested() {
+        use super::{new_cancel_handle, output_with_timeout_cancellable};
+        let cancel = new_cancel_handle();
+        let flag = cancel.clone();
+        let canceller = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(100));
+            flag.store(true, Ordering::Relaxed);
+        });
+        let result = output_with_timeout_cancellable(
+            system_command("sh").args(["-c", "sleep 5"]),
+            Duration::from_secs(10),
+            &cancel,
+        );
+        canceller.join().unwrap();
+        assert_eq!(
+            result.expect_err("cancelled command should fail").kind(),
+            std::io::ErrorKind::Interrupted
+        );
     }
 }

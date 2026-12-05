@@ -1436,11 +1436,26 @@ pub(super) fn confirm_package_operation<F: Fn() + Clone + 'static>(
 ) {
     action_button.set_sensitive(false);
     let action = if install { "Install" } else { "Remove" };
+    let cancel = system::new_cancel_handle();
+    let cancel_button = gtk::Button::with_label("Cancel operation");
+    cancel_button.add_css_class("destructive-action");
+    cancel_button.set_halign(gtk::Align::End);
+    cancel_button.set_visible(false);
+    cancel_button.connect_clicked({
+        let cancel = cancel.clone();
+        let button = cancel_button.clone();
+        move |_| {
+            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+            button.set_sensitive(false);
+            button.set_label("Cancelling…");
+        }
+    });
     let dialog = adw::AlertDialog::builder()
         .heading(format!("{action} {package_name}?"))
         .body(
             "DNF will perform this system package operation and resolve dependencies. Administrator authentication is required. COPR is a community build service: install packages only from project owners you trust.",
         )
+        .extra_child(&cancel_button)
         .build();
     dialog.add_response("cancel", "Cancel");
     dialog.add_response("confirm", action);
@@ -1464,22 +1479,33 @@ pub(super) fn confirm_package_operation<F: Fn() + Clone + 'static>(
             let package_name = package_name.clone();
             let feedback = feedback.clone();
             let action_button = action_button.clone();
+            let cancel_button = cancel_button.clone();
+            let cancel = cancel.clone();
             let action_lower = action.to_lowercase();
             move |dialog, _response| {
-                dialog.close();
+                dialog.set_can_close(false);
+                cancel_button.set_visible(true);
                 feedback.set_text(&format!(
                     "Waiting for DNF to {action_lower} {package_name}…"
                 ));
                 let package_name = package_name.clone();
                 let feedback = feedback.clone();
                 let action_button = action_button.clone();
+                let dialog = dialog.clone();
                 let on_success = on_success.clone();
+                let operation_cancel = cancel.clone();
                 gtk::glib::MainContext::default().spawn_local(async move {
                     let operation_name = package_name.clone();
                     let result = gtk::gio::spawn_blocking(move || {
-                        system::set_package_installed(&package_name, install)
+                        system::set_package_installed_with_cancel(
+                            &package_name,
+                            install,
+                            &operation_cancel,
+                        )
                     })
                     .await;
+                    dialog.set_can_close(true);
+                    dialog.close();
                     match result {
                         Ok(Ok(())) => {
                             action_button.set_sensitive(true);

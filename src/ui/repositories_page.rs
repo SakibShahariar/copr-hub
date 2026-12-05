@@ -829,9 +829,24 @@ fn show_repository_toggle_dialog(
             ),
         }
     };
+    let cancel = system::new_cancel_handle();
+    let cancel_button = gtk::Button::with_label("Cancel operation");
+    cancel_button.add_css_class("destructive-action");
+    cancel_button.set_halign(gtk::Align::End);
+    cancel_button.set_visible(false);
+    cancel_button.connect_clicked({
+        let cancel = cancel.clone();
+        let button = cancel_button.clone();
+        move |_| {
+            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+            button.set_sensitive(false);
+            button.set_label("Cancelling…");
+        }
+    });
     let dialog = adw::AlertDialog::builder()
         .heading(format!("{action} {}?", repository.name))
         .body(secondary_text)
+        .extra_child(&cancel_button)
         .build();
     dialog.add_response("cancel", "Cancel");
     dialog.add_response("accept", &action_label);
@@ -858,8 +873,11 @@ fn show_repository_toggle_dialog(
         let feedback = feedback.clone();
         let action_button = action_button.clone();
         let action_past = action_past.to_string();
+        let cancel_button = cancel_button.clone();
+        let cancel = cancel.clone();
         move |dialog, _response| {
-            dialog.close();
+            dialog.set_can_close(false);
+            cancel_button.set_visible(true);
             feedback.set_visible(true);
             feedback.set_text("Applying repository change…");
             let repository_id = repository.id.clone();
@@ -871,11 +889,19 @@ fn show_repository_toggle_dialog(
             let parent = parent.clone();
             let action_button = action_button.clone();
             let action_past = action_past.clone();
+            let dialog = dialog.clone();
+            let operation_cancel = cancel.clone();
             gtk::glib::MainContext::default().spawn_local(async move {
                 let result = gtk::gio::spawn_blocking(move || {
-                    system::set_copr_repository_enabled(&repository_id, enabling)
+                    system::set_copr_repository_enabled_with_cancel(
+                        &repository_id,
+                        enabling,
+                        &operation_cancel,
+                    )
                 })
                 .await;
+                dialog.set_can_close(true);
+                dialog.close();
                 match result {
                     Ok(Ok(())) => {
                         let notice = super::record_activity(
@@ -923,11 +949,26 @@ fn confirm_repository_removal(
         feedback,
     } = *context;
     action_button.set_sensitive(false);
+    let cancel = system::new_cancel_handle();
+    let cancel_button = gtk::Button::with_label("Cancel operation");
+    cancel_button.add_css_class("destructive-action");
+    cancel_button.set_halign(gtk::Align::End);
+    cancel_button.set_visible(false);
+    cancel_button.connect_clicked({
+        let cancel = cancel.clone();
+        let button = cancel_button.clone();
+        move |_| {
+            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+            button.set_sensitive(false);
+            button.set_label("Cancelling…");
+        }
+    });
     let dialog = adw::AlertDialog::builder()
         .heading(format!("Remove {}?", repository.name))
         .body(
             "This removes the COPR repository configuration from this system; it does not uninstall packages already installed from it. You will be asked to authenticate.",
         )
+        .extra_child(&cancel_button)
         .build();
     dialog.add_response("cancel", "Cancel");
     dialog.add_response("remove", "Remove repository");
@@ -949,8 +990,11 @@ fn confirm_repository_removal(
         let list = list.clone();
         let feedback = feedback.clone();
         let action_button = action_button.clone();
+        let cancel_button = cancel_button.clone();
+        let cancel = cancel.clone();
         move |dialog, _response| {
-            dialog.close();
+            dialog.set_can_close(false);
+            cancel_button.set_visible(true);
             feedback.set_visible(true);
             feedback.set_text("Removing repository…");
             let repository_id = repository.id.clone();
@@ -961,11 +1005,15 @@ fn confirm_repository_removal(
             let feedback = feedback.clone();
             let parent = parent.clone();
             let action_button = action_button.clone();
+            let dialog = dialog.clone();
+            let operation_cancel = cancel.clone();
             gtk::glib::MainContext::default().spawn_local(async move {
                 let result = gtk::gio::spawn_blocking(move || {
-                    system::remove_copr_repository(&repository_id)
+                    system::remove_copr_repository_with_cancel(&repository_id, &operation_cancel)
                 })
                 .await;
+                dialog.set_can_close(true);
+                dialog.close();
                 match result {
                     Ok(Ok(())) => {
                         let notice = super::record_activity(
