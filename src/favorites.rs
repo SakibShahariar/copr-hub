@@ -247,6 +247,16 @@ fn merge_projects(
         if identities.insert(identity) {
             projects.push(project);
             added += 1;
+        } else if let Some(existing) = projects
+            .iter_mut()
+            .find(|saved| saved.owner == project.owner && saved.name == project.name)
+        {
+            if let Some(description) = project.description {
+                existing.description = Some(description);
+            }
+            if let Some(homepage) = project.homepage {
+                existing.homepage = Some(homepage);
+            }
         }
     }
     added
@@ -329,6 +339,7 @@ pub fn export_to(path: &std::path::Path, overwrite: bool) -> Result<ExportOutcom
 pub struct ImportPreview {
     pub incoming: usize,
     pub already_saved: usize,
+    pub updated: usize,
     pub duplicate_in_backup: usize,
     pub new_projects: usize,
 }
@@ -365,6 +376,7 @@ fn preview_counts(imported: &[CoprProject], existing: &[CoprProject]) -> ImportP
         .collect();
     let mut seen = HashSet::new();
     let mut already_saved = 0;
+    let mut updated = 0;
     let mut duplicate_in_backup = 0;
     let mut new_projects = 0;
     for project in imported {
@@ -373,6 +385,9 @@ fn preview_counts(imported: &[CoprProject], existing: &[CoprProject]) -> ImportP
             duplicate_in_backup += 1;
         } else if existing_keys.contains(&key) {
             already_saved += 1;
+            if project.description.is_some() || project.homepage.is_some() {
+                updated += 1;
+            }
         } else {
             new_projects += 1;
         }
@@ -380,6 +395,7 @@ fn preview_counts(imported: &[CoprProject], existing: &[CoprProject]) -> ImportP
     ImportPreview {
         incoming: imported.len(),
         already_saved,
+        updated,
         duplicate_in_backup,
         new_projects,
     }
@@ -514,6 +530,7 @@ mod tests {
             ImportPreview {
                 incoming: 5,
                 already_saved: 1,
+                updated: 0,
                 duplicate_in_backup: 2,
                 new_projects: 2,
             }
@@ -724,6 +741,20 @@ mod tests {
         let mut projects = existing;
         let added = merge_projects(&mut projects, incoming);
         assert_eq!(added, preview.new_projects);
+    }
+
+    #[test]
+    fn importing_existing_project_updates_its_metadata() {
+        let mut existing = vec![project("alice", "demo")];
+        let mut incoming = project("alice", "demo");
+        incoming.description = Some("New description".to_string());
+        incoming.homepage = Some("https://example.com".to_string());
+
+        let added = merge_projects(&mut existing, vec![incoming]);
+        assert_eq!(added, 0);
+        assert_eq!(existing.len(), 1);
+        assert_eq!(existing[0].description.as_deref(), Some("New description"));
+        assert_eq!(existing[0].homepage.as_deref(), Some("https://example.com"));
     }
 
     #[test]

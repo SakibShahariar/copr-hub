@@ -1,6 +1,6 @@
 use crate::{copr, storage, upstream};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fs;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -68,6 +68,8 @@ struct ProjectState {
     upstream_version: Option<String>,
     #[serde(default)]
     stale: bool,
+    #[serde(default)]
+    stale_alerted: bool,
     #[serde(default = "default_freshness_threshold_days")]
     stale_after_days: u32,
 }
@@ -116,24 +118,23 @@ fn migrate_project_key(state: &mut PersistedMonitoringState, project: &copr::Cop
     false
 }
 
-fn prune_inactive_projects(
+/// Migrate legacy identity keys. Baselines are deliberately retained for
+/// projects that are not currently saved: removing and re-adding a project
+/// should not re-alert on failures that were already reported.
+fn migrate_project_keys(
     state: &mut PersistedMonitoringState,
-    active_projects: &[copr::CoprProject],
+    saved_projects: &[copr::CoprProject],
 ) -> bool {
     let mut migrated = false;
-    for project in active_projects {
+    for project in saved_projects {
         migrated |= migrate_project_key(state, project);
     }
-    let active_keys: HashSet<String> = active_projects.iter().map(project_key).collect();
-    let previous_len = state.projects.len();
-    state.projects.retain(|key, _| active_keys.contains(key));
-    migrated || state.projects.len() != previous_len
+    migrated
 }
 
-/// Remove monitoring baselines for projects that are no longer saved.
 pub fn prune_to_projects(projects: &[copr::CoprProject]) -> Result<bool, String> {
     let mut state = load_state();
-    if !prune_inactive_projects(&mut state, projects) {
+    if !migrate_project_keys(&mut state, projects) {
         return Ok(false);
     }
     save_state(&state)?;
@@ -210,6 +211,7 @@ fn current_state(monitor: &copr::ProjectMonitor, threshold_days: u32) -> Project
             .map(|state| state.to_ascii_lowercase()),
         upstream_version: None,
         stale,
+        stale_alerted: false,
         stale_after_days: threshold_days,
     }
 }
@@ -272,7 +274,7 @@ fn compare_states(previous: Option<&ProjectState>, current: &ProjectState) -> Ve
         ));
     }
 
-    if !previous.stale && current.stale {
+    if current.stale && !previous.stale_alerted {
         alerts.push(format!(
             "Project build activity has become stale (no build in at least {} days).",
             current.stale_after_days
@@ -361,6 +363,9 @@ fn update_observation(
     }
 
     let alerts = compare_states(previous.as_ref(), &current);
+    if current.stale {
+        current.stale_alerted = true;
+    }
     state.projects.insert(key, current);
     let activity_summary = (!changes.is_empty()).then(|| changes.join("; "));
     (alerts, activity_summary)
@@ -466,17 +471,13 @@ mod tests {
             ]),
         };
 
-        assert!(prune_inactive_projects(
+        assert!(!migrate_project_keys(
             &mut state,
             std::slice::from_ref(&active)
         ));
-        assert_eq!(state.projects.len(), 1);
+        assert_eq!(state.projects.len(), 2);
         assert!(state.projects.contains_key(&project_key(&active)));
-        assert!(!state.projects.contains_key(&project_key(&removed)));
-        assert!(!prune_inactive_projects(
-            &mut state,
-            std::slice::from_ref(&active)
-        ));
+        assert!(state.projects.contains_key(&project_key(&removed)));
     }
 
     #[test]
@@ -496,7 +497,7 @@ mod tests {
             projects: HashMap::from([(legacy_key.clone(), expected_state.clone())]),
         };
 
-        assert!(prune_inactive_projects(
+        assert!(migrate_project_keys(
             &mut state,
             std::slice::from_ref(&project)
         ));
@@ -671,6 +672,7 @@ mod tests {
             latest_build_state: Some("succeeded".to_string()),
             upstream_version: Some("1.0.0".to_string()),
             stale: false,
+            stale_alerted: false,
             stale_after_days: DEFAULT_FRESHNESS_THRESHOLD_DAYS,
         }
     }
@@ -740,5 +742,47 @@ mod tests {
     #[test]
     fn timestamp_helper_is_sane() {
         assert!(now_unix() > 1_600_000_000);
+    }
+
+    #[test]
+    fn stale_alert_fires_only_once_even_after_recovery() {
+        let previous = ProjectState {
+            stale: false,
+            stale_alerted: true,
+            ..state()
+        };
+        let current = ProjectState {
+            stale: true,
+            stale_alerted: false,
+            ..state()
+        };
+        assert!(compare_states(Some(&previous), &current)
+            .iter()
+            .all(|alert| !alert.contains("become stale")));
+
+        let previous = ProjectState {
+            stale: false,
+            stale_alerted: false,
+            ..state()
+        };
+        assert!(compare_states(Some(&previous), &current)
+            .iter()
+            .any(|alert| alert.contains("become stale")));
+    }
+
+    #[test]
+    fn build_failure_alerts_are_combined_for_one_project() {
+        let previous = state();
+        let mut current = state();
+        current
+            .target_states
+            .insert("demo@fedora-44-x86_64".to_string(), "failed".to_string());
+        current.latest_build_state = Some("failed".to_string());
+        let alerts = compare_states(Some(&previous), &current);
+        assert_eq!(alerts.len(), 1);
+        assert!(alerts[0].contains("newly failed"));
+        assert!(!alerts
+            .iter()
+            .any(|alert| alert.contains("latest project build")));
     }
 }

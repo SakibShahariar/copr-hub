@@ -430,10 +430,11 @@ pub(super) fn build_saved_page(
                                     let confirmation = adw::AlertDialog::builder()
                                         .heading("Preview import changes")
                                         .body(format!(
-                                            "{} project entries in backup\n{} new project(s) will be added\n{} already saved locally\n{} duplicate entry/entries within the backup will be skipped\n\nYour current saved projects will be preserved.",
+                                            "{} project entries in backup\n{} new project(s) will be added\n{} already saved locally ({} with metadata to update)\n{} duplicate entry/entries within the backup will be skipped\n\nYour current saved projects will be preserved.",
                                             preview.preview.incoming,
                                             preview.preview.new_projects,
                                             preview.preview.already_saved,
+                                            preview.preview.updated,
                                             preview.preview.duplicate_in_backup
                                         ))
                                         .build();
