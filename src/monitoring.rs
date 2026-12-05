@@ -141,13 +141,60 @@ pub fn prune_to_projects(projects: &[copr::CoprProject]) -> Result<bool, String>
     Ok(true)
 }
 
-fn read_json<T: for<'de> Deserialize<'de>>(path: &PathBuf, max_bytes: u64) -> Option<T> {
-    let metadata = fs::metadata(path).ok()?;
-    if metadata.len() > max_bytes {
-        return None;
+fn preserved_notice(path: &Path, reason: &str) -> Option<String> {
+    match storage::preserve_corrupt_file(path) {
+        Ok(backup) => Some(format!(
+            "{reason} The original file was preserved at {}.",
+            backup.display()
+        )),
+        Err(error) => {
+            eprintln!("Could not preserve {}: {error}", path.display());
+            Some(format!(
+                "{reason} The original file could not be preserved."
+            ))
+        }
     }
-    let contents = fs::read(path).ok()?;
-    serde_json::from_slice(&contents).ok()
+}
+
+fn read_json_with_notice<T: for<'de> Deserialize<'de>>(
+    path: &PathBuf,
+    max_bytes: u64,
+) -> (Option<T>, Option<String>) {
+    let metadata = match fs::metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return (None, None),
+        Err(error) => {
+            return (
+                None,
+                Some(format!("Could not inspect monitoring data: {error}")),
+            )
+        }
+    };
+    if metadata.len() > max_bytes {
+        return (
+            None,
+            preserved_notice(path, "Monitoring data exceeds its safety limit."),
+        );
+    }
+    let contents = match fs::read(path) {
+        Ok(contents) => contents,
+        Err(error) => {
+            return (
+                None,
+                Some(format!("Could not read monitoring data: {error}")),
+            )
+        }
+    };
+    match serde_json::from_slice(&contents) {
+        Ok(value) => (Some(value), None),
+        Err(error) => {
+            eprintln!("Could not parse {}: {error}", path.display());
+            (
+                None,
+                preserved_notice(path, "Monitoring data is damaged or invalid."),
+            )
+        }
+    }
 }
 
 fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
@@ -165,8 +212,13 @@ fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
         .map_err(|error| format!("Could not save monitoring data: {error}"))
 }
 
+pub fn load_config_with_notice() -> (MonitoringConfig, Option<String>) {
+    let (config, notice) = read_json_with_notice(&config_path(), 64 * 1024);
+    (config.unwrap_or_default(), notice)
+}
+
 pub fn load_config() -> MonitoringConfig {
-    read_json(&config_path(), 64 * 1024).unwrap_or_default()
+    load_config_with_notice().0
 }
 
 pub fn save_config(config: &MonitoringConfig) -> Result<(), String> {
@@ -174,7 +226,11 @@ pub fn save_config(config: &MonitoringConfig) -> Result<(), String> {
 }
 
 fn load_state() -> PersistedMonitoringState {
-    read_json(&state_path(), MAX_STATE_BYTES).unwrap_or_default()
+    let (state, notice) = read_json_with_notice(&state_path(), MAX_STATE_BYTES);
+    if let Some(notice) = notice {
+        eprintln!("Monitoring state: {notice}");
+    }
+    state.unwrap_or_default()
 }
 
 fn save_state(state: &PersistedMonitoringState) -> Result<(), String> {
@@ -784,5 +840,35 @@ mod tests {
         assert!(!alerts
             .iter()
             .any(|alert| alert.contains("latest project build")));
+    }
+
+    #[test]
+    fn corrupt_data_is_preserved_and_reported() {
+        use super::read_json_with_notice;
+        let dir = std::env::temp_dir().join(format!(
+            "copr-hub-monitoring-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.json");
+        fs::write(&path, b"{broken json").unwrap();
+
+        let (value, notice): (Option<serde_json::Value>, Option<String>) =
+            read_json_with_notice(&path, 1024);
+        assert!(value.is_none());
+        let notice = notice.expect("corrupt file should be reported");
+        assert!(notice.contains("preserved"));
+        assert!(!path.exists());
+
+        let backups: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .filter(|entry| entry.file_name().to_string_lossy().contains("corrupt"))
+            .collect();
+        assert_eq!(backups.len(), 1);
+        fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -173,8 +173,9 @@ pub(super) fn build_saved_page(
         move |_| super::launch_manual_monitor(&check_all, &feedback, &monitor_progress)
     });
 
+    let (initial_config, config_notice) = monitoring::load_config_with_notice();
     let monitoring_toggle = gtk::Switch::new();
-    monitoring_toggle.set_active(monitoring::load_config().enabled);
+    monitoring_toggle.set_active(initial_config.enabled);
     monitoring_toggle.set_valign(gtk::Align::Center);
     monitoring_toggle.set_tooltip_text(Some(
         "Checks run at most every six hours and stop when Copr Hub is closed.",
@@ -186,8 +187,14 @@ pub(super) fn build_saved_page(
         .build();
     monitoring_row.add_suffix(&monitoring_toggle);
 
+    let monitoring_note_text = match config_notice {
+        Some(notice) => format!(
+            "{notice} Monitoring is using default settings until you change them. Checks run every six hours while the app is open."
+        ),
+        None => "Optional · checks run every six hours while the app is open; notifications are sent only for changes after the first baseline.".to_string(),
+    };
     let monitoring_note = gtk::Label::builder()
-        .label("Optional · checks run every six hours while the app is open; notifications are sent only for changes after the first baseline.")
+        .label(monitoring_note_text)
         .xalign(0.0)
         .wrap(true)
         .build();
@@ -199,9 +206,7 @@ pub(super) fn build_saved_page(
         .build();
     let freshness_days = gtk::SpinButton::with_range(7.0, 3650.0, 7.0);
     freshness_days.set_value(f64::from(
-        monitoring::load_config()
-            .freshness_threshold_days
-            .clamp(7, 3650),
+        initial_config.freshness_threshold_days.clamp(7, 3650),
     ));
     freshness_days.set_numeric(true);
     freshness_row.add_suffix(&freshness_days);
