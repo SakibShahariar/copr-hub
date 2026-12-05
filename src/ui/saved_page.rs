@@ -630,7 +630,7 @@ fn show_compare_picker(parent: &adw::ApplicationWindow) {
     let heading = adw::StatusPage::builder()
         .icon_name("view-grid-symbolic")
         .title("Compare COPR projects")
-        .description("Select two or three saved projects. Copr Hub will fetch their current build health and compare package counts, target outcomes, and build freshness.")
+        .description("Select two or three saved projects. Copr Hub compares build health, package counts, target outcomes, build freshness, and reported downloads.")
         .build();
     heading.set_vexpand(false);
     content.append(&heading);
@@ -750,7 +750,7 @@ fn show_project_comparison(parent: &adw::ApplicationWindow, projects: Vec<copr::
     content.append(&title);
 
     let note = gtk::Label::builder()
-        .label("Build data is fetched live from COPR. Failed or unavailable lookups are shown explicitly; results are informational, not a security assessment.")
+        .label("Build data is fetched live from COPR; downloads come from each project's COPR page. Failed or unavailable lookups are shown explicitly; results are informational, not a security assessment.")
         .xalign(0.0)
         .wrap(true)
         .build();
@@ -771,6 +771,7 @@ fn show_project_comparison(parent: &adw::ApplicationWindow, projects: Vec<copr::
         "In-progress targets",
         "Unknown targets",
         "Latest build",
+        "Downloads",
     ];
     for (row, metric) in metric_names.iter().enumerate() {
         grid.attach(&comparison_cell(metric, true), 0, row as i32 + 1, 1, 1);
@@ -796,11 +797,18 @@ fn show_project_comparison(parent: &adw::ApplicationWindow, projects: Vec<copr::
         let owner = project.owner.clone();
         let name = project.name.clone();
         gtk::glib::MainContext::default().spawn_local(async move {
-            let result =
-                gtk::gio::spawn_blocking(move || copr::fetch_project_monitor(&owner, &name)).await;
+            let download_owner = owner.clone();
+            let download_name = name.clone();
+            let result = gtk::gio::spawn_blocking(move || {
+                (
+                    copr::fetch_project_monitor(&owner, &name),
+                    copr::fetch_project_download_count(&download_owner, &download_name),
+                )
+            })
+            .await;
 
             match result {
-                Ok(Ok(monitor)) => {
+                Ok((Ok(monitor), downloads)) => {
                     let mut succeeded = 0usize;
                     let mut failed = 0usize;
                     let mut active = 0usize;
@@ -837,13 +845,16 @@ fn show_project_comparison(parent: &adw::ApplicationWindow, projects: Vec<copr::
                         active.to_string(),
                         unknown.to_string(),
                         freshness,
+                        downloads
+                            .map(|count| count.to_string())
+                            .unwrap_or_else(|_| "Unavailable".to_string()),
                     ];
                     for (cell, value) in cells.iter().zip(values) {
                         cell.set_text(&value);
                         cell.remove_css_class("dim-label");
                     }
                 }
-                Ok(Err(error)) => {
+                Ok((Err(error), _)) => {
                     for cell in &cells {
                         cell.set_text(&format!("Unavailable: {error}"));
                         cell.remove_css_class("dim-label");
