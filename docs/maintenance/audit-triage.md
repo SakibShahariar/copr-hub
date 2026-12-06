@@ -62,7 +62,7 @@ Scope: the 99 audit issues in #50–#148. This file records the A–E category f
 | #120 | B | Alert delivery now survives state-write failures; Saved-page/manual-check warnings and scheduled notifications are implemented. Validate disk-full/permission-denied recovery in Fedora. |
 | #121 | E | Decide whether removed-project baselines should be retained, and for how long. |
 | #122 | E | Choose stale-alert cooldown/hysteresis behavior. |
-| #123 | E | Decide whether stale cached release data may advance monitoring baselines or trigger alerts. |
+| #123 | B | Preserve the last known good version, persist an unavailable-comparison marker for stale/failed upstream lookups, and record unavailable/recovered transitions in Activity history; live GNOME verification remains. |
 | #124 | E | Release version normalization needs owner confirmation about suffix handling and comparison policy. |
 | #125 | E | Current code suppresses the latest-build alert when new failed targets already explain the failure. |
 | #126 | E | Activity changes are recorded only after monitoring state saves successfully; the described contradictory-history path is absent. |
