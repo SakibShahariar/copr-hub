@@ -56,7 +56,9 @@ fn read_bounded(mut reader: impl Read, limit: usize) -> std::io::Result<Vec<u8>>
     let mut truncated = false;
     loop {
         let count = reader.read(&mut buffer)?;
-        if count == 0 { break; }
+        if count == 0 {
+            break;
+        }
         let remaining = limit.saturating_sub(output.len());
         output.extend_from_slice(&buffer[..count.min(remaining)]);
         truncated |= count > remaining;
@@ -212,20 +214,29 @@ fn read_repository_file(path: &Path, unreadable_files: &mut Vec<PathBuf>) -> Opt
 
 pub fn scan_copr_repositories() -> Result<CoprRepositoryScan, String> {
     let directory = Path::new(REPOSITORY_DIRECTORY);
-    let entries = fs::read_dir(directory).map_err(|error| format!("Could not read {}: {error}", directory.display()))?;
+    let entries = fs::read_dir(directory)
+        .map_err(|error| format!("Could not read {}: {error}", directory.display()))?;
     let mut repositories = Vec::new();
     let mut unreadable_files = Vec::new();
     let mut entries = Vec::new();
     for entry in entries {
         match entry {
             Ok(entry) => entries.push(entry),
-            Err(error) => { eprintln!("Could not inspect an entry in {}: {error}", directory.display()); unreadable_files.push(directory.to_path_buf()); }
+            Err(error) => {
+                eprintln!(
+                    "Could not inspect an entry in {}: {error}",
+                    directory.display()
+                );
+                unreadable_files.push(directory.to_path_buf());
+            }
         }
     }
     entries.sort_by_key(|entry| entry.path());
     for entry in entries {
         let path = entry.path();
-        if path.extension().and_then(|extension| extension.to_str()) != Some("repo") { continue; }
+        if path.extension().and_then(|extension| extension.to_str()) != Some("repo") {
+            continue;
+        }
         if let Some(contents) = read_repository_file(&path, &mut unreadable_files) {
             repositories.extend(parse_copr_repositories(&contents, &path));
         }
@@ -238,24 +249,42 @@ pub fn scan_copr_repositories() -> Result<CoprRepositoryScan, String> {
             for entry in entries {
                 match entry {
                     Ok(entry) => entries.push(entry),
-                    Err(error) => { eprintln!("Could not inspect an entry in {}: {error}", override_directory.display()); unreadable_files.push(override_directory.to_path_buf()); }
+                    Err(error) => {
+                        eprintln!(
+                            "Could not inspect an entry in {}: {error}",
+                            override_directory.display()
+                        );
+                        unreadable_files.push(override_directory.to_path_buf());
+                    }
                 }
             }
             entries.sort_by_key(|entry| entry.path());
             for entry in entries {
                 let path = entry.path();
-                if path.extension().and_then(|extension| extension.to_str()) != Some("repo") { continue; }
-                if let Some(contents) = read_repository_file(&path, &mut unreadable_files) { overrides.extend(parse_enabled_overrides(&contents)); }
+                if path.extension().and_then(|extension| extension.to_str()) != Some("repo") {
+                    continue;
+                }
+                if let Some(contents) = read_repository_file(&path, &mut unreadable_files) {
+                    overrides.extend(parse_enabled_overrides(&contents));
+                }
             }
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => { eprintln!("Could not read {}: {error}", override_directory.display()); unreadable_files.push(override_directory.to_path_buf()); }
+        Err(error) => {
+            eprintln!("Could not read {}: {error}", override_directory.display());
+            unreadable_files.push(override_directory.to_path_buf());
+        }
     }
     for repository in &mut repositories {
-        if let Some(enabled) = overrides.get(&repository.id) { repository.enabled = *enabled; }
+        if let Some(enabled) = overrides.get(&repository.id) {
+            repository.enabled = *enabled;
+        }
     }
     repositories.sort_by(|left, right| left.id.cmp(&right.id));
-    Ok(CoprRepositoryScan { repositories, unreadable_files })
+    Ok(CoprRepositoryScan {
+        repositories,
+        unreadable_files,
+    })
 }
 
 fn strip_repo_inline_comment(value: &str) -> &str {
@@ -1584,7 +1613,6 @@ enabled=0
     }
 }
 
-
 #[cfg(test)]
 mod bounded_command_output_tests {
     use super::*;
@@ -1599,6 +1627,9 @@ mod bounded_command_output_tests {
     #[test]
     fn output_at_limit_is_not_marked_truncated() {
         let source = vec![b'x'; 1024];
-        assert_eq!(read_bounded(Cursor::new(source.clone()), 1024).unwrap(), source);
+        assert_eq!(
+            read_bounded(Cursor::new(source.clone()), 1024).unwrap(),
+            source
+        );
     }
 }

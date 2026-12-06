@@ -986,13 +986,17 @@ mod tests {
     }
 }
 
-
 #[cfg(test)]
 mod download_ranking_regression_tests {
     use super::*;
     #[test]
     fn unknown_download_counts_sort_after_reported_zero_counts() {
-        let project = copr::CoprProject { name: "example".into(), owner: "owner".into(), description: None, homepage: None };
+        let project = copr::CoprProject {
+            name: "example".into(),
+            owner: "owner".into(),
+            description: None,
+            homepage: None,
+        };
         let mut counts = HashMap::new();
         counts.insert(download_key(&project), 0);
         let known = result_sort_name(&project, "", 5, 0, &counts);
