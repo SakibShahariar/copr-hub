@@ -40,112 +40,109 @@ pub(super) fn load_project_monitor(context: MonitorRefreshContext) {
         monitor_state,
         release_state,
     } = context;
-        let monitor_state = monitor_state.clone();
-        let release_state = release_state.clone();
-        let parent = parent.clone();
-        let packages = packages.clone();
-        let status = status.clone();
-        let compatibility_status = compatibility_status.clone();
-        let intelligence = intelligence.clone();
-        let homepage = homepage_for_comparison.clone();
-        let matrix = matrix.clone();
-        let last_checked = last_checked.clone();
-        let project_data = project_for_snapshot.clone();
-        let snapshot_state = snapshot_state.clone();
-        let initial_monitor = initial_monitor.clone();
-        let refresh = refresh.clone();
-        let refresh_in_flight = refresh_in_flight.clone();
-        gtk::glib::MainContext::default().spawn_local(async move {
-            let fetch_owner = owner.clone();
-            let fetch_name = name.clone();
-            let result = gtk::gio::spawn_blocking(move || {
-                copr::fetch_project_monitor(&fetch_owner, &fetch_name)
-            })
-            .await;
-            let (response, cache_note) = match result {
-                Ok(Ok(monitor)) => {
-                    let _ = snapshots::save_monitor(&project_data, monitor.clone());
-                    snapshot_state.refresh(&project_data);
-                    update_last_checked(&last_checked, &snapshot_state);
-                    (Ok(monitor), None)
-                }
-                Ok(Err(error)) => {
-                    let cached = snapshot_state.get().and_then(|snapshot| {
-                        snapshot.monitor.map(|monitor| {
-                            let refresh_error =
-                                crate::ui::user_error("Live project refresh failed", &error);
-                            let note = format!(
-                                "{refresh_error} · showing offline snapshot: {}{}",
-                                snapshots::cache_age_label(snapshot.monitor_fetched_at_unix),
-                                if snapshots::cache_is_stale(snapshot.monitor_fetched_at_unix) {
-                                    " · STALE"
-                                } else {
-                                    ""
-                                }
-                            );
-                            (monitor, note)
-                        })
-                    });
-                    match cached {
-                        Some((monitor, note)) => (Ok(monitor), Some(note)),
-                        None => (Err(error), None),
-                    }
-                }
-                Err(_) => {
-                    let error = "The background project lookup failed unexpectedly.".to_string();
-                    let cached = snapshot_state.get().and_then(|snapshot| {
-                        snapshot.monitor.map(|monitor| {
-                            let note = format!(
-                                "Live refresh failed · showing offline snapshot: {}{}",
-                                snapshots::cache_age_label(snapshot.monitor_fetched_at_unix),
-                                if snapshots::cache_is_stale(snapshot.monitor_fetched_at_unix) {
-                                    " · STALE"
-                                } else {
-                                    ""
-                                }
-                            );
-                            (monitor, note)
-                        })
-                    });
-                    match cached {
-                        Some((monitor, note)) => (Ok(monitor), Some(note)),
-                        None => (Err(error), None),
-                    }
-                }
-            };
-            let monitor_changed = match &response {
-                Ok(monitor) => Some(monitor.clone()) != initial_monitor,
-                Err(_) => true,
-            };
-            *monitor_state.borrow_mut() = Some(response);
-            let response = monitor_state.borrow().clone();
-            let release = release_state.borrow().clone();
-            if let Some(response) = response {
-                if monitor_changed {
-                    render_project_monitor(
-                        &parent,
-                        &packages,
-                        (&status, &compatibility_status),
-                        &intelligence,
-                        &matrix,
-                        response,
-                        release.as_ref().zip(homepage.as_deref()),
-                    );
-                } else if cache_note.is_none() {
-                    // The cached rows already match the live data; clear the
-                    // temporary "until the live refresh completes" notice.
-                    status.set_text("Build data is up to date.");
-                }
-                if let Some(note) = cache_note {
-                    status.set_text(&format!("{} · {note}", status.text()));
+    let monitor_state = monitor_state.clone();
+    let release_state = release_state.clone();
+    let parent = parent.clone();
+    let packages = packages.clone();
+    let status = status.clone();
+    let compatibility_status = compatibility_status.clone();
+    let intelligence = intelligence.clone();
+    let homepage = homepage.clone();
+    let matrix = matrix.clone();
+    let last_checked = last_checked.clone();
+    let project_data = project_data.clone();
+    let snapshot_state = snapshot_state.clone();
+    let initial_monitor = initial_monitor.clone();
+    let refresh = refresh.clone();
+    let refresh_in_flight = refresh_in_flight.clone();
+    gtk::glib::MainContext::default().spawn_local(async move {
+        let fetch_owner = owner.clone();
+        let fetch_name = name.clone();
+        let result = gtk::gio::spawn_blocking(move || {
+            copr::fetch_project_monitor(&fetch_owner, &fetch_name)
+        })
+        .await;
+        let (response, cache_note) = match result {
+            Ok(Ok(monitor)) => {
+                let _ = snapshots::save_monitor(&project_data, monitor.clone());
+                snapshot_state.refresh(&project_data);
+                update_last_checked(&last_checked, &snapshot_state);
+                (Ok(monitor), None)
+            }
+            Ok(Err(error)) => {
+                let cached = snapshot_state.get().and_then(|snapshot| {
+                    snapshot.monitor.map(|monitor| {
+                        let refresh_error =
+                            crate::ui::user_error("Live project refresh failed", &error);
+                        let note = format!(
+                            "{refresh_error} · showing offline snapshot: {}{}",
+                            snapshots::cache_age_label(snapshot.monitor_fetched_at_unix),
+                            if snapshots::cache_is_stale(snapshot.monitor_fetched_at_unix) {
+                                " · STALE"
+                            } else {
+                                ""
+                            }
+                        );
+                        (monitor, note)
+                    })
+                });
+                match cached {
+                    Some((monitor, note)) => (Ok(monitor), Some(note)),
+                    None => (Err(error), None),
                 }
             }
-            refresh_in_flight.set(false);
-            refresh.set_sensitive(true);
-        });
-    }
-
-
+            Err(_) => {
+                let error = "The background project lookup failed unexpectedly.".to_string();
+                let cached = snapshot_state.get().and_then(|snapshot| {
+                    snapshot.monitor.map(|monitor| {
+                        let note = format!(
+                            "Live refresh failed · showing offline snapshot: {}{}",
+                            snapshots::cache_age_label(snapshot.monitor_fetched_at_unix),
+                            if snapshots::cache_is_stale(snapshot.monitor_fetched_at_unix) {
+                                " · STALE"
+                            } else {
+                                ""
+                            }
+                        );
+                        (monitor, note)
+                    })
+                });
+                match cached {
+                    Some((monitor, note)) => (Ok(monitor), Some(note)),
+                    None => (Err(error), None),
+                }
+            }
+        };
+        let monitor_changed = match &response {
+            Ok(monitor) => Some(monitor.clone()) != initial_monitor,
+            Err(_) => true,
+        };
+        *monitor_state.borrow_mut() = Some(response);
+        let response = monitor_state.borrow().clone();
+        let release = release_state.borrow().clone();
+        if let Some(response) = response {
+            if monitor_changed {
+                render_project_monitor(
+                    &parent,
+                    &packages,
+                    (&status, &compatibility_status),
+                    &intelligence,
+                    &matrix,
+                    response,
+                    release.as_ref().zip(homepage.as_deref()),
+                );
+            } else if cache_note.is_none() {
+                // The cached rows already match the live data; clear the
+                // temporary "until the live refresh completes" notice.
+                status.set_text("Build data is up to date.");
+            }
+            if let Some(note) = cache_note {
+                status.set_text(&format!("{} · {note}", status.text()));
+            }
+        }
+        refresh_in_flight.set(false);
+        refresh.set_sensitive(true);
+    });
 }
 
 pub(super) struct UpstreamRefreshContext {
