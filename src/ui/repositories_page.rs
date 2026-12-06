@@ -360,6 +360,7 @@ fn render_repositories(
                 // Show installed package origins before a user disables or removes
                 // a repository. A failed query is explicitly shown as unknown.
                 let origin_state = Rc::new(Cell::new(RepositoryOriginState::Loading));
+                let toggle_control: Rc<RefCell<Option<gtk::Button>>> = Rc::new(RefCell::new(None));
                 let origin_row = adw::ActionRow::builder()
                     .title("Installed package origins")
                     .subtitle("Checking DNF recorded install origins…")
@@ -381,6 +382,7 @@ fn render_repositories(
                     let origin_row = origin_row.clone();
                     let repair_state = repair_state.clone();
                     let origin_state = origin_state.clone();
+                    let toggle_control = toggle_control.clone();
                     gtk::glib::MainContext::default().spawn_local(async move {
                         let result = gtk::gio::spawn_blocking(move || {
                             system::installed_packages_from_repository(&repository_id)
@@ -389,6 +391,7 @@ fn render_repositories(
                         match result {
                             Ok(Ok(packages)) if packages.is_empty() => {
                                 origin_state.set(RepositoryOriginState::Available);
+                                if let Some(toggle) = toggle_control.borrow().as_ref() { toggle.set_sensitive(true); toggle.set_tooltip_text(None); }
                                 origin_row.set_subtitle(
                                     "No RPMs report this as their recorded install origin",
                                 );
@@ -402,6 +405,7 @@ fn render_repositories(
                             }
                             Ok(Err(error)) => {
                                 origin_state.set(RepositoryOriginState::Unavailable);
+                                if let Some(toggle) = toggle_control.borrow().as_ref() { toggle.set_sensitive(false); toggle.set_tooltip_text(Some("Unavailable: refresh repository information or repair DNF permissions first.")); }
                                 origin_row.set_subtitle(&esc(&format!(
                                     "Could not read recorded DNF install origins: {error}"
                                 )));
@@ -427,6 +431,7 @@ fn render_repositories(
                     let origin_state = origin_state.clone();
                     move |button| {
                         origin_state.set(RepositoryOriginState::Loading);
+                        if let Some(toggle) = toggle_control.borrow().as_ref() { toggle.set_sensitive(false); toggle.set_tooltip_text(Some("Waiting for installed package-origin information.")); }
                         button.set_sensitive(false);
                         button.set_label("Repairing…");
                         origin_row.set_subtitle(
@@ -504,6 +509,9 @@ fn render_repositories(
                 };
                 let toggle = gtk::Button::with_label(action);
                 toggle.set_halign(gtk::Align::End);
+                toggle.set_sensitive(false);
+                toggle.set_tooltip_text(Some("Waiting for installed package-origin information."));
+                *toggle_control.borrow_mut() = Some(toggle.clone());
                 toggle.add_css_class("flat");
                 toggle.connect_clicked({
                     let refresh_button = refresh_button.clone();
