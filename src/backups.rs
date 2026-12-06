@@ -2,7 +2,7 @@ use crate::{favorites, storage};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const BACKUP_INTERVAL_SECS: u64 = 24 * 60 * 60;
@@ -11,6 +11,7 @@ const MAX_CONFIG_BYTES: u64 = 64 * 1024;
 
 static BACKUP_LOCK: Mutex<()> = Mutex::new(());
 static CONFIG_LOCK: Mutex<()> = Mutex::new(());
+static BACKUP_CONFIG_NOTICE: OnceLock<Mutex<Option<String>>> = OnceLock::new();
 
 fn with_backup_lock<T>(operation: impl FnOnce() -> T) -> T {
     let _guard = BACKUP_LOCK
@@ -24,6 +25,23 @@ fn with_config_lock<T>(operation: impl FnOnce() -> T) -> T {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     operation()
+}
+
+fn set_backup_config_notice(notice: Option<String>) {
+    if let Ok(mut current) = BACKUP_CONFIG_NOTICE
+        .get_or_init(|| Mutex::new(None))
+        .lock()
+    {
+        *current = notice;
+    }
+}
+
+fn backup_config_notice() -> Option<String> {
+    BACKUP_CONFIG_NOTICE
+        .get_or_init(|| Mutex::new(None))
+        .lock()
+        .ok()
+        .and_then(|notice| notice.clone())
 }
 
 fn default_notification_enabled() -> bool {
@@ -124,7 +142,13 @@ fn load_config_unlocked() -> (BackupScheduleConfig, Option<String>) {
     }
 }
 pub fn load_config_with_notice() -> (BackupScheduleConfig, Option<String>) {
-    with_config_lock(load_config_unlocked)
+    with_config_lock(|| {
+        let (config, notice) = load_config_unlocked();
+        if notice.is_some() {
+            set_backup_config_notice(notice.clone());
+        }
+        (config, notice.or_else(backup_config_notice))
+    })
 }
 pub fn load_config() -> BackupScheduleConfig {
     load_config_with_notice().0
@@ -143,16 +167,26 @@ fn save_config_unlocked(config: &BackupScheduleConfig) -> Result<(), String> {
 pub fn set_enabled_with_notice(enabled: bool) -> Result<Option<String>, String> {
     with_config_lock(|| {
         let (mut config, notice) = load_config_unlocked();
+        let notice = notice.or_else(backup_config_notice);
+        if notice.is_some() {
+            set_backup_config_notice(notice.clone());
+        }
         config.enabled = enabled;
         save_config_unlocked(&config)?;
+        set_backup_config_notice(None);
         Ok(notice)
     })
 }
 pub fn set_notify_backup_results(enabled: bool) -> Result<(), String> {
     with_config_lock(|| {
-        let (mut config, _) = load_config_unlocked();
+        let (mut config, notice) = load_config_unlocked();
+        if notice.is_some() {
+            set_backup_config_notice(notice);
+        }
         config.notify_backup_results = enabled;
-        save_config_unlocked(&config)
+        save_config_unlocked(&config)?;
+        set_backup_config_notice(None);
+        Ok(())
     })
 }
 
@@ -172,7 +206,10 @@ pub fn run_if_due() -> Result<Option<PathBuf>, String> {
 }
 
 fn run_if_due_unlocked() -> Result<Option<PathBuf>, String> {
-    let (config, _) = with_config_lock(load_config_unlocked);
+    let (config, notice) = with_config_lock(load_config_unlocked);
+    if notice.is_some() {
+        set_backup_config_notice(notice);
+    }
     if !config.enabled {
         return Ok(None);
     }
@@ -189,9 +226,14 @@ fn run_if_due_unlocked() -> Result<Option<PathBuf>, String> {
     let path = directory.join(format!("saved-projects-{timestamp}.json"));
     favorites::export_to(&path, true)?;
     with_config_lock(|| {
-        let (mut current_config, _) = load_config_unlocked();
+        let (mut current_config, notice) = load_config_unlocked();
+        if notice.is_some() {
+            set_backup_config_notice(notice);
+        }
         current_config.last_backup_unix = now;
-        save_config_unlocked(&current_config)
+        save_config_unlocked(&current_config)?;
+        set_backup_config_notice(None);
+        Ok(())
     })?;
     let mut backups: Vec<_> = fs::read_dir(&directory)
         .map_err(|e| format!("Could not list scheduled backups: {e}"))?
