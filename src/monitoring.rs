@@ -226,11 +226,15 @@ pub fn save_config(config: &MonitoringConfig) -> Result<(), String> {
 }
 
 fn load_state() -> PersistedMonitoringState {
+    load_state_with_notice().0
+}
+
+pub fn load_state_with_notice() -> (PersistedMonitoringState, Option<String>) {
     let (state, notice) = read_json_with_notice(&state_path(), MAX_STATE_BYTES);
-    if let Some(notice) = notice {
+    if let Some(notice) = &notice {
         eprintln!("Monitoring state: {notice}");
     }
-    state.unwrap_or_default()
+    (state.unwrap_or_default(), notice)
 }
 
 fn save_state(state: &PersistedMonitoringState) -> Result<(), String> {
