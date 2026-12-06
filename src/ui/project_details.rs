@@ -246,5 +246,4 @@ fn populate_project_details(
         project_data: project_for_snapshot,
         snapshot_state,
     });
-
 }
