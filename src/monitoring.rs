@@ -771,9 +771,7 @@ mod tests {
             latest_build: None,
         };
         let mut persisted = PersistedMonitoringState::default();
-        persisted
-            .projects
-            .insert(project_key(&project), state());
+        persisted.projects.insert(project_key(&project), state());
 
         let (alerts, activity) = update_observation(
             &mut persisted,
