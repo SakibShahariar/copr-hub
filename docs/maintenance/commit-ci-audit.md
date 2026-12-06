@@ -24,10 +24,10 @@ Persistent repository-specific record of commit-level CI checks and red-cross in
 
 - Repository: `SakibShahariar/copr-hub`
 - Default branch: `main`
-- Checkpoint SHA: `b1d025679de5734f1b8d9cfe4b0c75af014aeba5`
+- Checkpoint SHA: `9c285f75678244d3ab49787d4e3fb3a911f3a5b3`
 - Initialized: 2026-11-02
 - Baseline: latest branch tip queried through combined commit-status endpoint; empty status list recorded as **unavailable**, not green/red. Older history was not retroactively audited during setup.
-- Next session: review commits after `b1d025679de5734f1b8d9cfe4b0c75af014aeba5`, including this ledger-only update.
+- Next session: review commits after `9c285f75678244d3ab49787d4e3fb3a911f3a5b3`, including this ledger-only update.
 
 ## Initial baseline
 
@@ -672,3 +672,24 @@ The following commits were reviewed individually against their CI runs.
 - 716a490e retained one remaining rustfmt difference in the failed-lookup test setup.
 - fa1e9efe corrected the final formatting difference and passed formatting, all unit tests, compilation, and Clippy.
 - CodeQL for 1968025d passed (#47660737904). CodeQL for the follow-up documentation commit b1d02567 also passed (#47660977089).
+
+
+## Saved-page module extraction after b1d02567 (2026-12-06)
+
+| Commit SHA | Subject | CI result / workflow run |
+|---|---|---|
+| 406b7cf8 | docs: update DNF recovery triage and CI results | green (#47661475462) |
+| 3b151eb1 | refactor(saved): split settings and import-export helpers | red (#47661606653) |
+| 5074bcf9 | refactor(saved): move backup import flow into transfer module | red (#47661711764) |
+| 0cb51d29 | style: format saved settings and transfer module boundaries | red (#47661813518) |
+| 9e27d99b | style: correct indentation in extracted import flow | red (#47661891887) |
+| fba0fff2 | fix(saved): match import flow generation state type | red (#47662034971) |
+| 9c285f75 | refactor(saved): group import page dependencies | green (#47662181952) |
+
+### Red-run diagnosis and follow-up
+
+- 3b151eb1 and 5074bcf9 failed formatting due to extra blank lines at the ends of extracted modules and incorrect indentation in the moved import callback.
+- 0cb51d29 corrected the blank-line layout; 9e27d99b corrected the import callback indentation.
+- 9e27d99b then failed unit-test compilation because the extracted context used `Cell<u64>` while the existing refresh generation is `RefCell<u64>`. fba0fff2 corrected the type.
+- fba0fff2 passed formatting and unit tests but failed Clippy for too many function arguments and one needless borrow. 9c285f75 grouped the import dependencies into `ImportPageContext` and removed the redundant borrow; the full CI workflow passed.
+- CodeQL for 406b7cf8, 3b151eb1, 5074bcf9, and 0cb51d29 passed (#47661475593, #47661606655, #47661711959, #47661813521). CodeQL for 9e27d99b (#47661891941), fba0fff2 (#47662034893), and 9c285f75 (#47662181857) was still running at ledger update time and remains pending.
