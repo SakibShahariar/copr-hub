@@ -230,7 +230,7 @@ fn run_if_due_unlocked() -> Result<Option<PathBuf>, String> {
         current_config.last_backup_unix = now;
         save_config_unlocked(&current_config)?;
         set_backup_config_notice(None);
-        Ok(())
+        Ok::<(), String>(())
     })?;
     let mut backups: Vec<_> = fs::read_dir(&directory)
         .map_err(|e| format!("Could not list scheduled backups: {e}"))?
