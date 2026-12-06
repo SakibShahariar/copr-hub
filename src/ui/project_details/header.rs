@@ -45,7 +45,7 @@ pub(super) fn append_project_header(
             }
         });
     }
-    
+
     let heading_text = gtk::Box::new(gtk::Orientation::Vertical, 6);
     heading_text.set_hexpand(true);
     let project_title = gtk::Label::builder()
@@ -69,7 +69,7 @@ pub(super) fn append_project_header(
     heading_text.append(&project_description);
     heading.append(&heading_text);
     content.append(&heading);
-    
+
     let owner = adw::ActionRow::builder()
         .title("Project owner")
         .subtitle(esc(&format!("@{}", project.owner)))
@@ -85,7 +85,7 @@ pub(super) fn append_project_header(
     details.append(&owner);
     details.append(&downloads_row);
     content.append(&details);
-    
+
     let download_owner = project.owner.clone();
     let download_project = project.name.clone();
     let downloads_row = downloads_row.clone();
@@ -105,10 +105,10 @@ pub(super) fn append_project_header(
             Err(_) => downloads_row.set_subtitle("The background download-count lookup failed."),
         }
     });
-    
+
     let project_actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     project_actions.set_hexpand(true);
-    
+
     let saved_state = favorites::is_saved(project);
     let (saved, initial_error) = match saved_state {
         Ok(saved) => (saved, None),
@@ -138,7 +138,7 @@ pub(super) fn append_project_header(
             } else {
                 "Removing project…"
             });
-    
+
             let project = project.clone();
             let project_target = format!("{}/{}", project.owner, project.name);
             let saved_value = saved_value.clone();
@@ -159,7 +159,7 @@ pub(super) fn append_project_header(
                     Ok::<_, String>((saved, activity_result))
                 })
                 .await;
-    
+
                 save_button.set_sensitive(true);
                 match result {
                     Ok(Ok((saved, activity_result))) => {
@@ -193,7 +193,7 @@ pub(super) fn append_project_header(
         }
     });
     project_actions.append(&save_button);
-    
+
     let command_feedback = gtk::Label::new(None);
     command_feedback.add_css_class("dim-label");
     if let Some(copr_url) = copr::copr_project_url(&project.owner, &project.name) {
@@ -201,7 +201,7 @@ pub(super) fn append_project_header(
         copr_link.add_css_class("flat");
         copr_link.set_valign(gtk::Align::Center);
         project_actions.append(&copr_link);
-    
+
         let repository_id = format!(
             "copr:copr.fedorainfracloud.org:{}:{}",
             project.owner, project.name
@@ -226,14 +226,14 @@ pub(super) fn append_project_header(
             project_actions.append(&copy_command);
         }
     }
-    
+
     if let Some(homepage) = project.homepage.as_deref().filter(|url| is_web_url(url)) {
         let link = gtk::LinkButton::with_label(homepage, "Open project homepage");
         link.add_css_class("flat");
         link.set_valign(gtk::Align::Center);
         project_actions.append(&link);
     }
-    
+
     let refresh = gtk::Button::with_label("Refresh");
     refresh.set_sensitive(!refresh_in_flight.get());
     refresh.set_icon_name("view-refresh-symbolic");
@@ -266,16 +266,15 @@ pub(super) fn append_project_header(
         }
     });
     project_actions.append(&refresh);
-    
+
     let last_checked = gtk::Label::new(Some("Last checked: waiting for the first refresh…"));
     last_checked.set_xalign(0.0);
     last_checked.add_css_class("dim-label");
-    
+
     content.append(&project_actions);
     content.append(&save_feedback);
     content.append(&command_feedback);
     content.append(&last_checked);
-    
 
     ProjectHeader {
         last_checked,
