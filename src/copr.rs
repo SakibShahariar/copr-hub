@@ -1,5 +1,7 @@
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
+use std::io::Read;
+use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
@@ -728,25 +730,88 @@ pub fn fetch_project_download_count(owner: &str, project: &str) -> Result<u64, S
 }
 
 const MAX_ICON_BYTES: u64 = 512 * 1024;
+const MAX_HOMEPAGE_BYTES: u64 = 1024 * 1024;
+const MAX_ICON_CANDIDATES: usize = 8;
+
+fn is_public_ip(address: IpAddr) -> bool {
+    match address {
+        IpAddr::V4(ip) => {
+            let o = ip.octets();
+            !(ip.is_private() || ip.is_loopback() || ip.is_link_local() || ip.is_broadcast()
+                || ip.is_unspecified() || ip.is_multicast() || o[0] == 0 || o[0] >= 240
+                || (o[0] == 100 && (64..=127).contains(&o[1]))
+                || (o[0] == 192 && o[1] == 0)
+                || (o[0] == 198 && (o[1] == 18 || o[1] == 19))
+                || (o[0] == 198 && o[1] == 51 && o[2] == 100)
+                || (o[0] == 203 && o[1] == 0 && o[2] == 113))
+        }
+        IpAddr::V6(ip) => {
+            if let Some(mapped) = ip.to_ipv4_mapped() { return is_public_ip(IpAddr::V4(mapped)); }
+            let s = ip.segments();
+            !(ip.is_unspecified() || ip.is_loopback() || ip.is_multicast()
+                || (s[0] & 0xfe00) == 0xfc00 || (s[0] & 0xffc0) == 0xfe80
+                || (s[0] == 0x2001 && s[1] == 0x0db8))
+        }
+    }
+}
+
+fn icon_request_client(url: &reqwest::Url) -> Result<reqwest::blocking::Client, String> {
+    if !matches!(url.scheme(), "http" | "https") || !url.username().is_empty() || url.password().is_some() {
+        return Err("Project icon URL must be a plain HTTP or HTTPS URL.".into());
+    }
+    let host = url.host_str().ok_or("Project icon URL has no host.")?;
+    let port = url.port_or_known_default().ok_or("Project icon URL has no valid port.")?;
+    if port != if url.scheme() == "https" { 443 } else { 80 } {
+        return Err("Project icon URL uses a non-standard port.".into());
+    }
+    // Resolve once and pin the selected public address; redirects are disabled
+    // so untrusted project metadata cannot redirect requests into private nets.
+    let address = if let Ok(ip) = host.parse::<IpAddr>() {
+        SocketAddr::new(ip, port)
+    } else {
+        (host, port).to_socket_addrs()
+            .map_err(|_| "Could not resolve the project icon host.".to_string())?
+            .find(|address| is_public_ip(address.ip()))
+            .ok_or("Project icon host does not resolve to a public address.")?
+    };
+    if !is_public_ip(address.ip()) { return Err("Project icon host does not resolve to a public address.".into()); }
+    reqwest::blocking::Client::builder()
+        .user_agent(concat!("Copr-Hub/", env!("CARGO_PKG_VERSION")))
+        .timeout(REQUEST_TIMEOUT)
+        .redirect(reqwest::redirect::Policy::none())
+        .resolve(host, address)
+        .build()
+        .map_err(|error| format!("Could not prepare the project icon client: {error}"))
+}
+
+fn fetch_limited_icon_resource(url: &reqwest::Url, max_bytes: u64, require_image: bool) -> Result<Vec<u8>, String> {
+    let response = icon_request_client(url)?.get(url.clone()).send()
+        .map_err(|error| format!("Could not download the project icon resource: {error}"))?;
+    if !response.status().is_success() { return Err(format!("Project icon server returned HTTP {}.", response.status())); }
+    if response.content_length().is_some_and(|length| length > max_bytes) {
+        return Err("Project icon resource exceeds its size limit.".into());
+    }
+    if require_image && response.headers().get(reqwest::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| !value.to_ascii_lowercase().starts_with("image/")) {
+        return Err("Project icon response is not an image.".into());
+    }
+    let mut bytes = Vec::new();
+    response.take(max_bytes.saturating_add(1)).read_to_end(&mut bytes)
+        .map_err(|error| format!("Could not read the project icon resource: {error}"))?;
+    if bytes.is_empty() || bytes.len() as u64 > max_bytes { return Err("Project icon resource is empty or too large.".into()); }
+    Ok(bytes)
+}
 
 fn usable_icon_url(raw: &str) -> bool {
-    let Ok(url) = reqwest::Url::parse(raw) else {
-        return false;
-    };
-    let Some(host) = url.host_str() else {
-        return false;
-    };
-    if !matches!(url.scheme(), "http" | "https")
-        || host == "shields.io"
-        || host.ends_with(".shields.io")
-        || host == "copr.fedorainfracloud.org"
-    {
+    let Ok(url) = reqwest::Url::parse(raw) else { return false; };
+    let Some(host) = url.host_str() else { return false; };
+    if !matches!(url.scheme(), "http" | "https") || !url.username().is_empty() || url.password().is_some()
+        || host == "shields.io" || host.ends_with(".shields.io") || host == "copr.fedorainfracloud.org" {
         return false;
     }
     let path = url.path().to_ascii_lowercase();
-    [".png", ".jpg", ".jpeg", ".webp", ".svg", ".gif", ".ico"]
-        .iter()
-        .any(|extension| path.ends_with(extension))
+    [".png", ".jpg", ".jpeg", ".webp", ".svg", ".gif", ".ico"].iter().any(|ext| path.ends_with(ext))
 }
 
 fn image_urls_from_text(text: &str) -> Vec<String> {
@@ -770,6 +835,7 @@ fn image_urls_from_text(text: &str) -> Vec<String> {
             urls.push(raw.to_string());
         }
         search_from = end + 1;
+        if urls.len() >= MAX_ICON_CANDIDATES { return urls; }
     }
 
     let lower = text.to_ascii_lowercase();
@@ -793,6 +859,7 @@ fn image_urls_from_text(text: &str) -> Vec<String> {
             }
         }
         search_from = tag_end + 1;
+        if urls.len() >= MAX_ICON_CANDIDATES { break; }
     }
     urls
 }
@@ -839,34 +906,13 @@ fn favicon_urls(html: &str, base: &reqwest::Url) -> Vec<String> {
         search_from = tag_end + 1;
     }
     candidates.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| right.1.cmp(&left.1)));
-    candidates.into_iter().map(|(_, url)| url).collect()
+    candidates.into_iter().take(MAX_ICON_CANDIDATES).map(|(_, url)| url).collect()
 }
 
 fn download_icon_bytes(url: &str) -> Result<Vec<u8>, String> {
     let parsed = reqwest::Url::parse(url)
         .map_err(|error| format!("Could not prepare the project icon URL: {error}"))?;
-    if !matches!(parsed.scheme(), "http" | "https") {
-        return Err("Project icon URL is not HTTP or HTTPS.".to_string());
-    }
-    let response = client()?
-        .get(parsed)
-        .send()
-        .map_err(|error| format!("Could not download the project icon: {error}"))?
-        .error_for_status()
-        .map_err(|error| format!("Could not download the project icon: {error}"))?;
-    if response
-        .content_length()
-        .is_some_and(|length| length > MAX_ICON_BYTES)
-    {
-        return Err("Project icon is too large.".to_string());
-    }
-    let bytes = response
-        .bytes()
-        .map_err(|error| format!("Could not read the project icon: {error}"))?;
-    if bytes.is_empty() || bytes.len() as u64 > MAX_ICON_BYTES {
-        return Err("Project icon is empty or too large.".to_string());
-    }
-    Ok(bytes.to_vec())
+    fetch_limited_icon_resource(&parsed, MAX_ICON_BYTES, true)
 }
 
 /// Best-effort project icon image bytes from a logo embedded in the COPR
@@ -898,20 +944,10 @@ pub fn fetch_project_icon_image(
     {
         return Err("No project icon image was found.".to_string());
     }
-    if let Ok(html) = client()?
-        .get(base.clone())
-        .send()
-        .map_err(|error| format!("Could not open the project homepage: {error}"))
-        .and_then(|response| {
-            response
-                .text()
-                .map_err(|error| format!("Could not read the project homepage: {error}"))
-        })
-    {
+    if let Ok(html) = fetch_limited_icon_resource(&base, MAX_HOMEPAGE_BYTES, false) {
+        let html = String::from_utf8_lossy(&html);
         for url in favicon_urls(&html, &base) {
-            if let Ok(bytes) = download_icon_bytes(&url) {
-                return Ok(bytes);
-            }
+            if let Ok(bytes) = download_icon_bytes(&url) { return Ok(bytes); }
         }
     }
     for fallback in ["/favicon.ico", "/apple-touch-icon.png"] {
@@ -924,9 +960,19 @@ pub fn fetch_project_icon_image(
     Err("No project icon image was found.".to_string())
 }
 
+fn latest_build_after_refresh(fetched: Result<Option<ProjectBuildSummary>, String>, cached: Option<ProjectBuildSummary>) -> Option<ProjectBuildSummary> {
+    match fetched {
+        Ok(latest_build) => latest_build,
+        Err(error) => { eprintln!("Could not refresh latest build for COPR project: {error}"); cached }
+    }
+}
+
 pub fn fetch_project_monitor(owner: &str, project: &str) -> Result<ProjectMonitor, String> {
     let mut monitor = fetch_project_monitor_data(owner, project)?;
-    monitor.latest_build = fetch_latest_build(owner, project).ok().flatten();
+    let identity = CoprProject { name: project.to_string(), owner: owner.to_string(), description: None, homepage: None };
+    let cached_latest_build = crate::snapshots::load(&identity)
+        .and_then(|snapshot| snapshot.monitor).and_then(|cached| cached.latest_build);
+    monitor.latest_build = latest_build_after_refresh(fetch_latest_build(owner, project), cached_latest_build);
     Ok(monitor)
 }
 
@@ -1548,5 +1594,25 @@ mod tests {
             builds.iter().map(|build| build.id).collect::<Vec<_>>(),
             vec![Some(5), Some(1), None]
         );
+    }
+}
+
+
+#[cfg(test)]
+mod audit_regression_tests {
+    use super::*;
+    #[test]
+    fn icon_host_validation_rejects_non_public_addresses() {
+        for address in ["127.0.0.1","10.0.0.1","172.16.0.1","192.168.1.1","169.254.169.254","100.64.0.1","192.0.2.1","198.18.0.1","::1","fc00::1","fe80::1","2001:db8::1","::ffff:127.0.0.1"] {
+            assert!(!is_public_ip(address.parse::<IpAddr>().unwrap()), "{address}");
+        }
+        assert!(is_public_ip("1.1.1.1".parse().unwrap()));
+        assert!(is_public_ip("2606:4700:4700::1111".parse().unwrap()));
+    }
+    #[test]
+    fn latest_build_refresh_failure_preserves_cache_and_success_can_clear_it() {
+        let cached = ProjectBuildSummary { state: Some("succeeded".into()), started_on: Some(10), ended_on: Some(20), submitted_on: Some(5) };
+        assert_eq!(latest_build_after_refresh(Err("temporary outage".into()), Some(cached.clone())), Some(cached));
+        assert_eq!(latest_build_after_refresh(Ok(None), None), None);
     }
 }

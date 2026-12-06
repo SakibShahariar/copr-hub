@@ -360,21 +360,41 @@ pub(super) fn build_saved_page(
         .activatable_widget(&backup_toggle)
         .build();
     backup_row.add_suffix(&backup_toggle);
+    let backup_applying = Rc::new(Cell::new(false));
     backup_toggle.connect_active_notify({
         let feedback = feedback.clone();
         let app = app.clone();
+        let backup_applying = backup_applying.clone();
         move |toggle| {
-            match backups::set_enabled(toggle.is_active()) {
-                Ok(()) if toggle.is_active() => {
-                    feedback.set_text("Scheduled backups enabled. The first backup will be created shortly while Copr Hub is open.");
-                    launch_scheduled_backup(&app);
+            if backup_applying.get() { return; }
+            let enabled = toggle.is_active();
+            let toggle = toggle.clone();
+            let feedback = feedback.clone();
+            let app = app.clone();
+            let backup_applying = backup_applying.clone();
+            toggle.set_sensitive(false);
+            gtk::glib::MainContext::default().spawn_local(async move {
+                let result = gtk::gio::spawn_blocking(move || backups::set_enabled_with_notice(enabled)).await;
+                toggle.set_sensitive(true);
+                match result {
+                    Ok(Ok(notice)) => {
+                        let message = if enabled {
+                            "Scheduled backups enabled. The first backup will be created shortly while Copr Hub is open."
+                        } else { "Scheduled backups disabled. Existing backup files were kept." };
+                        if let Some(notice) = notice { feedback.set_text(&format!("{message} {notice}")); }
+                        else { feedback.set_text(message); }
+                        if enabled { launch_scheduled_backup(&app); }
+                    }
+                    Ok(Err(error)) => {
+                        backup_applying.set(true); toggle.set_active(!enabled); backup_applying.set(false);
+                        feedback.set_text(&format!("Could not update backup schedule: {error}"));
+                    }
+                    Err(_) => {
+                        backup_applying.set(true); toggle.set_active(!enabled); backup_applying.set(false);
+                        feedback.set_text("The background backup-settings save failed unexpectedly.");
+                    }
                 }
-                Ok(()) => feedback.set_text("Scheduled backups disabled. Existing backup files were kept."),
-                Err(error) => {
-                    feedback.set_text(&format!("Could not update backup schedule: {error}"));
-                    toggle.set_active(!toggle.is_active());
-                }
-            }
+            });
         }
     });
 

@@ -30,7 +30,7 @@ Scope: the 99 audit issues in #50–#148. This file records the A–E category f
 | #70 | B | Separate search success from activity-recording failure feedback; verify Discover presentation. |
 | #71 | E | Decide which metadata fields local Discover filtering should include. |
 | #72 | B | Refresh Project Details without losing scroll position; requires live UI verification. |
-| #73 | E | Decide whether a broad UI-module refactor is worth its churn. |
+| #73 | A | Owner chose a module split; continue extracting focused UI submodules with source-level checks and CI. |
 | #75 | C | Transaction preview/confirmation must be tested against real Fedora DNF behavior. |
 | #76 | C | Missing-cache recovery depends on actual DNF metadata and offline/online behavior. |
 | #77 | E | Decide how much raw DNF/pkexec output should be shown versus retained for diagnostics. |
@@ -39,7 +39,7 @@ Scope: the 99 audit issues in #50–#148. This file records the A–E category f
 | #84 | B | Distinguish exact 100-item results from truncated output and show the limit in dependency details. |
 | #85 | C | Process timeout and cancellation behavior needs Fedora/DNF integration validation and a deliberate timeout policy. |
 | #87 | C | Safe cancellation needs process lifecycle handling and interactive validation. |
-| #89 | B | Preserve skipped-file details and surface a nonfatal repository-scan warning. |
+
 | #91 | B | COPR pagination exists, but a useful Load more flow needs UI state and interaction testing. |
 | #92 | E | Decide whether one bounded retry is worth an additional request during outages. |
 | #94 | E | thread::sleep is consistent with the current blocking HTTP client; decide whether async migration is desired. |
@@ -84,14 +84,14 @@ Scope: the 99 audit issues in #50–#148. This file records the A–E category f
 
 ## Previously closed audit findings
 
-These closed findings were checked against their acceptance lists: #56, #57, #60, #65, #69, #74, #78, #79, #80, #81, #86, #88, #90, #93, #96, #97, #98, #102, #106, #109, #111, #118, #131, #136, #137, #139, #144, #145, #147, and #148. Their recorded criteria are checked and the relevant CI runs are green, except #124 which remains open pending CI.
+These closed findings were checked against their acceptance lists: #56, #57, #60, #65, #69, #74, #78, #79, #80, #81, #86, #88, #89, #90, #93, #96, #97, #98, #102, #106, #109, #111, #118, #131, #136, #137, #139, #144, #145, #147, and #148. Their recorded criteria are checked and the relevant CI runs are green, except #124 which remains open pending CI.
 
 ## Work status
 
-- #79–#81 and #88: implementation and tests are on `master`; the combined CI run is green and their acceptance lists are checked.
-- #136 and #139: validation and tests are on `master`; the formatting/test CI run is green and their acceptance lists are checked.
+- #79–#81 and #88: implementation and tests are on `main`; the combined CI run is green and their acceptance lists are checked.
+- #136 and #139: validation and tests are on `main`; the formatting/test CI run is green and their acceptance lists are checked.
 - #124: leading v/V normalization is implemented and CI is green; suffix equivalence remains an owner decision.
-- #56, #57, #65, and #69: implementation and deterministic tests are on `master`; CI is green and the issues are closed.
+- #56, #57, #65, and #69: implementation and deterministic tests are on `main`; CI is green and the issues are closed.
 - #86 and #90: system commands now force a C locale, drop GTK-only environment variables while preserving proxy settings, and have fake DNF/RPM/pkexec executable tests; CI is green.
 - #109: LRU eviction and persistent-cache diagnostics are implemented, tested, and green in CI.
 - #111 and #137: cache-load diagnostics and project-description sanitization are implemented, tested, and green in CI.

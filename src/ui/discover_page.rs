@@ -670,15 +670,10 @@ fn result_sort_name(
         }
         2 => format!("00-{}-{:05}", project.name.to_ascii_lowercase(), index),
         3 => format!("00-{}-{:05}", project.owner.to_ascii_lowercase(), index),
-        5 => format!(
-            "00-{:020}-{:05}",
-            u64::MAX
-                - counts
-                    .get(&download_key(project))
-                    .copied()
-                    .unwrap_or_default(),
-            index
-        ),
+        5 => match counts.get(&download_key(project)) {
+            Some(count) => format!("00-{:020}-{:05}", u64::MAX - count, index),
+            None => format!("01-{:05}", index),
+        },
         _ => format!("00-{:08}-{:05}", index, index),
     }
 }
@@ -988,5 +983,21 @@ mod tests {
             "zen-browser @alice A browser"
         );
         assert_eq!(discover_row_search_text("zen-browser"), "zen-browser");
+    }
+}
+
+
+#[cfg(test)]
+mod download_ranking_regression_tests {
+    use super::*;
+    #[test]
+    fn unknown_download_counts_sort_after_reported_zero_counts() {
+        let project = copr::CoprProject { name: "example".into(), owner: "owner".into(), description: None, homepage: None };
+        let mut counts = HashMap::new();
+        counts.insert(download_key(&project), 0);
+        let known = result_sort_name(&project, "", 5, 0, &counts);
+        counts.clear();
+        let unknown = result_sort_name(&project, "", 5, 1, &counts);
+        assert!(known.starts_with("00-") && unknown.starts_with("01-") && known < unknown);
     }
 }

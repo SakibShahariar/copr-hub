@@ -60,42 +60,60 @@ fn now_unix() -> u64 {
         .unwrap_or(0)
 }
 
-pub fn load_config() -> BackupScheduleConfig {
+fn preserve_corrupt_config(reason: &str) -> Option<String> {
     let path = config_path();
-    let Ok(metadata) = fs::metadata(&path) else {
-        return BackupScheduleConfig::default();
+    match storage::preserve_corrupt_file(&path) {
+        Ok(backup) => Some(format!("{reason} The original backup settings were preserved at {}.", backup.display())),
+        Err(error) => { eprintln!("Could not preserve {}: {error}", path.display()); Some(format!("{reason} The original settings could not be preserved.")) }
+    }
+}
+fn load_config_unlocked() -> (BackupScheduleConfig, Option<String>) {
+    let path = config_path();
+    let metadata = match fs::metadata(&path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return (BackupScheduleConfig::default(), None),
+        Err(error) => return (BackupScheduleConfig::default(), Some(format!("Could not inspect backup settings: {error}"))),
     };
     if metadata.len() > MAX_CONFIG_BYTES {
-        return BackupScheduleConfig::default();
+        return (BackupScheduleConfig::default(), preserve_corrupt_config("Backup settings exceed the safety limit."));
     }
-    fs::read(path)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
+    let contents = match fs::read(&path) {
+        Ok(contents) => contents,
+        Err(error) => return (BackupScheduleConfig::default(), Some(format!("Could not read backup settings: {error}"))),
+    };
+    match serde_json::from_slice(&contents) {
+        Ok(config) => (config, None),
+        Err(error) => {
+            eprintln!("Could not parse {}: {error}", path.display());
+            (BackupScheduleConfig::default(), preserve_corrupt_config("Backup settings are damaged or invalid."))
+        }
+    }
 }
-
-pub fn save_config(config: &BackupScheduleConfig) -> Result<(), String> {
-    let bytes = serde_json::to_vec_pretty(config)
-        .map_err(|e| format!("Could not encode backup schedule: {e}"))?;
+pub fn load_config_with_notice() -> (BackupScheduleConfig, Option<String>) { with_backup_lock(load_config_unlocked) }
+pub fn load_config() -> BackupScheduleConfig { load_config_with_notice().0 }
+fn save_config_unlocked(config: &BackupScheduleConfig) -> Result<(), String> {
+    let bytes = serde_json::to_vec_pretty(config).map_err(|e| format!("Could not encode backup schedule: {e}"))?;
     let path = config_path();
-    let parent = path
-        .parent()
-        .ok_or("Could not determine backup configuration directory.")?;
-    fs::create_dir_all(parent)
-        .map_err(|e| format!("Could not create backup configuration directory: {e}"))?;
+    let parent = path.parent().ok_or("Could not determine backup configuration directory.")?;
+    fs::create_dir_all(parent).map_err(|e| format!("Could not create backup configuration directory: {e}"))?;
     storage::atomic_write(&path, &bytes).map_err(|e| format!("Could not save backup schedule: {e}"))
 }
-
-pub fn set_enabled(enabled: bool) -> Result<(), String> {
-    let mut config = load_config();
-    config.enabled = enabled;
-    save_config(&config)
+pub fn save_config(config: &BackupScheduleConfig) -> Result<(), String> { with_backup_lock(|| save_config_unlocked(config)) }
+pub fn set_enabled_with_notice(enabled: bool) -> Result<Option<String>, String> {
+    with_backup_lock(|| {
+        let (mut config, notice) = load_config_unlocked();
+        config.enabled = enabled;
+        save_config_unlocked(&config)?;
+        Ok(notice)
+    })
 }
-
+pub fn set_enabled(enabled: bool) -> Result<(), String> { set_enabled_with_notice(enabled).map(|_| ()) }
 pub fn set_notify_backup_results(enabled: bool) -> Result<(), String> {
-    let mut config = load_config();
-    config.notify_backup_results = enabled;
-    save_config(&config)
+    with_backup_lock(|| {
+        let (mut config, _) = load_config_unlocked();
+        config.notify_backup_results = enabled;
+        save_config_unlocked(&config)
+    })
 }
 
 fn backup_timestamp(file_name: &std::ffi::OsStr) -> Option<u64> {
@@ -114,7 +132,7 @@ pub fn run_if_due() -> Result<Option<PathBuf>, String> {
 }
 
 fn run_if_due_unlocked() -> Result<Option<PathBuf>, String> {
-    let mut config = load_config();
+    let (mut config, _) = load_config_unlocked();
     if !config.enabled {
         return Ok(None);
     }
@@ -131,7 +149,7 @@ fn run_if_due_unlocked() -> Result<Option<PathBuf>, String> {
     let path = directory.join(format!("saved-projects-{timestamp}.json"));
     favorites::export_to(&path, true)?;
     config.last_backup_unix = now;
-    save_config(&config)?;
+    save_config_unlocked(&config)?;
     let mut backups: Vec<_> = fs::read_dir(&directory)
         .map_err(|e| format!("Could not list scheduled backups: {e}"))?
         .flatten()

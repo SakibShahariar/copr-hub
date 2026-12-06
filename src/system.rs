@@ -47,6 +47,23 @@ fn concise_system_error(message: &str, error: impl std::fmt::Display) -> String 
 pub type CancelHandle = Arc<AtomicBool>;
 
 pub const METADATA_REFRESH_HINT: &str = "Refresh DNF metadata and retry";
+const MAX_COMMAND_STDOUT_BYTES: usize = 1024 * 1024;
+const MAX_COMMAND_STDERR_BYTES: usize = 512 * 1024;
+
+fn read_bounded(mut reader: impl Read, limit: usize) -> std::io::Result<Vec<u8>> {
+    let mut output = Vec::with_capacity(limit.min(8192));
+    let mut buffer = [0u8; 8192];
+    let mut truncated = false;
+    loop {
+        let count = reader.read(&mut buffer)?;
+        if count == 0 { break; }
+        let remaining = limit.saturating_sub(output.len());
+        output.extend_from_slice(&buffer[..count.min(remaining)]);
+        truncated |= count > remaining;
+    }
+    if truncated { output.extend_from_slice(format!("\\n[command output truncated after {limit} bytes]\\n").as_bytes()); }
+    Ok(output)
+}
 
 pub fn new_cancel_handle() -> CancelHandle {
     Arc::new(AtomicBool::new(false))
@@ -65,14 +82,8 @@ fn output_with_timeout_cancellable(
         .spawn()?;
     let mut stdout = child.stdout.take().expect("stdout was configured as piped");
     let mut stderr = child.stderr.take().expect("stderr was configured as piped");
-    let stdout_reader = thread::spawn(move || {
-        let mut bytes = Vec::new();
-        stdout.read_to_end(&mut bytes).map(|_| bytes)
-    });
-    let stderr_reader = thread::spawn(move || {
-        let mut bytes = Vec::new();
-        stderr.read_to_end(&mut bytes).map(|_| bytes)
-    });
+    let stdout_reader = thread::spawn(move || read_bounded(stdout, MAX_COMMAND_STDOUT_BYTES));
+    let stderr_reader = thread::spawn(move || read_bounded(stderr, MAX_COMMAND_STDERR_BYTES));
     let started = Instant::now();
 
     let status = loop {
@@ -201,51 +212,50 @@ fn read_repository_file(path: &Path, unreadable_files: &mut Vec<PathBuf>) -> Opt
 
 pub fn scan_copr_repositories() -> Result<CoprRepositoryScan, String> {
     let directory = Path::new(REPOSITORY_DIRECTORY);
-    let entries = fs::read_dir(directory)
-        .map_err(|error| format!("Could not read {}: {error}", directory.display()))?;
-
+    let entries = fs::read_dir(directory).map_err(|error| format!("Could not read {}: {error}", directory.display()))?;
     let mut repositories = Vec::new();
     let mut unreadable_files = Vec::new();
-    let mut entries: Vec<_> = entries.flatten().collect();
+    let mut entries = Vec::new();
+    for entry in entries {
+        match entry {
+            Ok(entry) => entries.push(entry),
+            Err(error) => { eprintln!("Could not inspect an entry in {}: {error}", directory.display()); unreadable_files.push(directory.to_path_buf()); }
+        }
+    }
     entries.sort_by_key(|entry| entry.path());
     for entry in entries {
         let path = entry.path();
-        if path.extension().and_then(|extension| extension.to_str()) != Some("repo") {
-            continue;
-        }
-
+        if path.extension().and_then(|extension| extension.to_str()) != Some("repo") { continue; }
         if let Some(contents) = read_repository_file(&path, &mut unreadable_files) {
             repositories.extend(parse_copr_repositories(&contents, &path));
         }
     }
-
     let mut overrides = HashMap::new();
     let override_directory = Path::new("/etc/dnf/repos.override.d");
-    if let Ok(entries) = fs::read_dir(override_directory) {
-        let mut entries: Vec<_> = entries.flatten().collect();
-        entries.sort_by_key(|entry| entry.path());
-        for entry in entries {
-            let path = entry.path();
-            if path.extension().and_then(|extension| extension.to_str()) != Some("repo") {
-                continue;
+    match fs::read_dir(override_directory) {
+        Ok(entries) => {
+            let mut entries = Vec::new();
+            for entry in entries {
+                match entry {
+                    Ok(entry) => entries.push(entry),
+                    Err(error) => { eprintln!("Could not inspect an entry in {}: {error}", override_directory.display()); unreadable_files.push(override_directory.to_path_buf()); }
+                }
             }
-            if let Some(contents) = read_repository_file(&path, &mut unreadable_files) {
-                overrides.extend(parse_enabled_overrides(&contents));
+            entries.sort_by_key(|entry| entry.path());
+            for entry in entries {
+                let path = entry.path();
+                if path.extension().and_then(|extension| extension.to_str()) != Some("repo") { continue; }
+                if let Some(contents) = read_repository_file(&path, &mut unreadable_files) { overrides.extend(parse_enabled_overrides(&contents)); }
             }
         }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => { eprintln!("Could not read {}: {error}", override_directory.display()); unreadable_files.push(override_directory.to_path_buf()); }
     }
-
     for repository in &mut repositories {
-        if let Some(enabled) = overrides.get(&repository.id) {
-            repository.enabled = *enabled;
-        }
+        if let Some(enabled) = overrides.get(&repository.id) { repository.enabled = *enabled; }
     }
-
     repositories.sort_by(|left, right| left.id.cmp(&right.id));
-    Ok(CoprRepositoryScan {
-        repositories,
-        unreadable_files,
-    })
+    Ok(CoprRepositoryScan { repositories, unreadable_files })
 }
 
 fn strip_repo_inline_comment(value: &str) -> &str {
@@ -1571,5 +1581,24 @@ enabled=0
             result.expect_err("cancelled command should fail").kind(),
             std::io::ErrorKind::Interrupted
         );
+    }
+}
+
+
+#[cfg(test)]
+mod bounded_command_output_tests {
+    use super::*;
+    use std::io::Cursor;
+    #[test]
+    fn command_output_is_capped_and_truncation_is_reported() {
+        let output = read_bounded(Cursor::new(vec![b'x'; 32 * 1024]), 1024).unwrap();
+        assert!(output.starts_with(&vec![b'x'; 1024]));
+        assert!(String::from_utf8_lossy(&output).contains("command output truncated"));
+        assert!(output.len() < 1200);
+    }
+    #[test]
+    fn output_at_limit_is_not_marked_truncated() {
+        let source = vec![b'x'; 1024];
+        assert_eq!(read_bounded(Cursor::new(source.clone()), 1024).unwrap(), source);
     }
 }
