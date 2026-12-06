@@ -971,9 +971,9 @@ fn render_build_history(
             .subtitle_lines(2)
             .build();
         row.add_prefix(&gtk::Image::from_icon_name(
-            if copr::classify_build_state(&state) == copr::BuildStateKind::Succeeded {
+            if copr::classify_build_state(state) == copr::BuildStateKind::Succeeded {
                 "emblem-ok-symbolic"
-            } else if copr::classify_build_state(&state) == copr::BuildStateKind::Failed {
+            } else if copr::classify_build_state(state) == copr::BuildStateKind::Failed {
                 "dialog-error-symbolic"
             } else {
                 "content-loading-symbolic"
