@@ -300,12 +300,19 @@ fn send_with_retry_opt(
     }
 }
 
-fn repository_parts(homepage: &str) -> Option<(String, String, bool)> {
+fn repository_parts(homepage: &str) -> Option<(String, String, String, bool)> {
     let url = reqwest::Url::parse(homepage).ok()?;
     if !matches!(url.scheme(), "https" | "http") {
         return None;
     }
     let host = url.host_str()?.to_ascii_lowercase();
+    // Include a non-default port so future self-hosted instances cannot
+    // collide with the public hosts under one cache key.
+    let default_port = if url.scheme() == "https" { 443 } else { 80 };
+    let host = match url.port() {
+        Some(port) if port != default_port => format!("{host}:{port}"),
+        _ => host,
+    };
     let is_gitlab = host == "gitlab.com";
     if host != "github.com" && !is_gitlab {
         return None;
@@ -339,7 +346,14 @@ fn repository_parts(homepage: &str) -> Option<(String, String, bool)> {
     {
         return None;
     }
-    Some((namespace, project, is_gitlab))
+    Some((host, namespace, project, is_gitlab))
+}
+
+/// Cache key for upstream release lookups. The normalized host is part of
+/// the key so future GitHub Enterprise / self-hosted GitLab hosts cannot
+/// collide with github.com/gitlab.com entries for the same owner/repo.
+fn release_cache_key(host: &str, owner: &str, repo: &str) -> String {
+    format!("{host}:{owner}/{repo}")
 }
 
 pub fn latest_release(homepage: &str) -> Result<Option<UpstreamRelease>, String> {
@@ -375,13 +389,10 @@ fn latest_release_internal(
     persist_after_fetch: bool,
     retry: bool,
 ) -> Result<Option<UpstreamRelease>, String> {
-    let Some((owner, repo, is_gitlab)) = repository_parts(homepage) else {
+    let Some((host, owner, repo, is_gitlab)) = repository_parts(homepage) else {
         return Ok(None);
     };
-    let key = format!(
-        "{}:{owner}/{repo}",
-        if is_gitlab { "gitlab" } else { "github" }
-    );
+    let key = release_cache_key(&host, &owner, &repo);
     CACHE_LOADED.get_or_init(load_persistent_cache);
     let cache = RELEASE_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
 
@@ -575,7 +586,7 @@ fn is_prerelease_tag(tag: &str) -> bool {
 /// slug matches the package name. Prereleases and unsupported RPM/version schemes
 /// deliberately return None rather than being reported as stable update signals.
 pub fn package_name_matches_repository(homepage: &str, package_name: &str) -> Option<bool> {
-    let (_, repository, _) = repository_parts(homepage)?;
+    let (_, _, repository, _) = repository_parts(homepage)?;
     let normalize_name = |name: &str| {
         name.chars()
             .filter(|character| *character != '-' && *character != '_')
@@ -625,6 +636,16 @@ pub fn compare_package_version(
     Some(std::cmp::Ordering::Equal)
 }
 
+/// Supported version formats (anything else returns `None`):
+/// - Upstream release tags: optional leading `v`/`V`, then dot-separated
+///   numeric components (for example `1.2.3`).
+/// - Package versions (RPM EVR without an epoch): dotted numeric version
+///   followed by `-` and a release suffix starting with a digit (for
+///   example `1.2.3-1.fc44`). Only the text before the **last** hyphen is
+///   compared, so prerelease-looking versions such as `1.2.3-alpha.1-2`
+///   stay unsupported instead of being silently truncated to `1.2.3`.
+/// - Epochs (`1:1.2.3-1`) are unsupported: they change ordering and cannot
+///   safely be ignored.
 fn parse_numeric_version(value: &str, is_package_version: bool) -> Option<Vec<u64>> {
     let value = value.trim();
     if value.contains(':') {
@@ -632,7 +653,16 @@ fn parse_numeric_version(value: &str, is_package_version: bool) -> Option<Vec<u6
         return None;
     }
     let value = if is_package_version {
-        value.split_once('-').map_or(value, |(version, _)| version)
+        match value.rfind('-') {
+            Some(index)
+                if value
+                    .get(index + 1..)
+                    .is_some_and(|suffix| suffix.starts_with(|c: char| c.is_ascii_digit())) =>
+            {
+                &value[..index]
+            }
+            _ => value,
+        }
     } else {
         value
     };
@@ -989,20 +1019,70 @@ mod tests {
     fn recognizes_github_and_gitlab_project_homepages() {
         assert_eq!(
             repository_parts("https://github.com/owner/project"),
-            Some(("owner".into(), "project".into(), false))
+            Some(("github.com".into(), "owner".into(), "project".into(), false))
         );
         assert_eq!(
             repository_parts("https://gitlab.com/group/project.git"),
-            Some(("group".into(), "project".into(), true))
+            Some(("gitlab.com".into(), "group".into(), "project".into(), true))
         );
         assert_eq!(
             repository_parts("https://gitlab.com/group/subgroup/project"),
-            Some(("group/subgroup".into(), "project".into(), true))
+            Some((
+                "gitlab.com".into(),
+                "group/subgroup".into(),
+                "project".into(),
+                true
+            ))
         );
         assert_eq!(
             repository_parts("https://gitlab.com/group/subgroup/project/-/tree/main"),
-            Some(("group/subgroup".into(), "project".into(), true))
+            Some((
+                "gitlab.com".into(),
+                "group/subgroup".into(),
+                "project".into(),
+                true
+            ))
         );
+    }
+
+    #[test]
+    fn release_cache_key_includes_normalized_host() {
+        use super::release_cache_key;
+        assert_eq!(
+            release_cache_key("github.com", "owner", "project"),
+            release_cache_key("github.com", "owner", "project")
+        );
+        assert_ne!(
+            release_cache_key("github.com", "owner", "project"),
+            release_cache_key("gitlab.com", "owner", "project")
+        );
+        assert_ne!(
+            release_cache_key("github.com", "owner", "project"),
+            release_cache_key("git.example.com:8443", "owner", "project")
+        );
+    }
+
+    #[test]
+    fn parse_numeric_version_handles_documented_formats_only() {
+        use super::parse_numeric_version;
+        // Upstream tags: optional v prefix, dotted numeric components.
+        assert_eq!(parse_numeric_version("v1.2.3", false), Some(vec![1, 2, 3]));
+        assert_eq!(parse_numeric_version("1.2.3", false), Some(vec![1, 2, 3]));
+        assert_eq!(parse_numeric_version("1.2.3-alpha", false), None);
+        // Package versions: release suffix after the last hyphen is stripped.
+        assert_eq!(
+            parse_numeric_version("1.2.3-1.fc44", true),
+            Some(vec![1, 2, 3])
+        );
+        assert_eq!(
+            parse_numeric_version("1.2.3-12.fc44", true),
+            Some(vec![1, 2, 3])
+        );
+        // Prerelease-looking versions stay unsupported rather than truncating.
+        assert_eq!(parse_numeric_version("1.2.3-alpha.1-2.fc44", true), None);
+        assert_eq!(parse_numeric_version("1.2.3-alpha", true), None);
+        // Epochs are unsupported.
+        assert_eq!(parse_numeric_version("1:1.2.3-1.fc44", true), None);
     }
 
     #[test]
@@ -1087,7 +1167,7 @@ mod tests {
         assert_eq!(repository_parts("https://github.com/owner"), None);
         assert_eq!(
             repository_parts("https://github.com/owner/project/-/tree/main"),
-            Some(("owner".into(), "project".into(), false))
+            Some(("github.com".into(), "owner".into(), "project".into(), false))
         );
     }
 
