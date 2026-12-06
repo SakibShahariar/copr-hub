@@ -131,10 +131,11 @@ fn load_config_unlocked() -> (BackupScheduleConfig, Option<String>) {
             return (BackupScheduleConfig::default(), notice);
         }
         Err(error) => {
+            let reason = format!("Could not inspect backup settings: {error}");
             return (
                 BackupScheduleConfig::default(),
-                Some(format!("Could not inspect backup settings: {error}")),
-            )
+                preserve_corrupt_config(&reason),
+            );
         }
     };
     if metadata.len() > MAX_CONFIG_BYTES {
@@ -146,10 +147,11 @@ fn load_config_unlocked() -> (BackupScheduleConfig, Option<String>) {
     let contents = match fs::read(&path) {
         Ok(contents) => contents,
         Err(error) => {
+            let reason = format!("Could not read backup settings: {error}");
             return (
                 BackupScheduleConfig::default(),
-                Some(format!("Could not read backup settings: {error}")),
-            )
+                preserve_corrupt_config(&reason),
+            );
         }
     };
     match serde_json::from_slice(&contents) {
