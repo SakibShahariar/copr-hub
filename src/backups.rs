@@ -10,9 +10,17 @@ const RETAIN_BACKUPS: usize = 7;
 const MAX_CONFIG_BYTES: u64 = 64 * 1024;
 
 static BACKUP_LOCK: Mutex<()> = Mutex::new(());
+static CONFIG_LOCK: Mutex<()> = Mutex::new(());
 
 fn with_backup_lock<T>(operation: impl FnOnce() -> T) -> T {
     let _guard = BACKUP_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    operation()
+}
+
+fn with_config_lock<T>(operation: impl FnOnce() -> T) -> T {
+    let _guard = CONFIG_LOCK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     operation()
@@ -116,7 +124,7 @@ fn load_config_unlocked() -> (BackupScheduleConfig, Option<String>) {
     }
 }
 pub fn load_config_with_notice() -> (BackupScheduleConfig, Option<String>) {
-    with_backup_lock(load_config_unlocked)
+    with_config_lock(load_config_unlocked)
 }
 pub fn load_config() -> BackupScheduleConfig {
     load_config_with_notice().0
@@ -133,7 +141,7 @@ fn save_config_unlocked(config: &BackupScheduleConfig) -> Result<(), String> {
     storage::atomic_write(&path, &bytes).map_err(|e| format!("Could not save backup schedule: {e}"))
 }
 pub fn set_enabled_with_notice(enabled: bool) -> Result<Option<String>, String> {
-    with_backup_lock(|| {
+    with_config_lock(|| {
         let (mut config, notice) = load_config_unlocked();
         config.enabled = enabled;
         save_config_unlocked(&config)?;
@@ -141,7 +149,7 @@ pub fn set_enabled_with_notice(enabled: bool) -> Result<Option<String>, String> 
     })
 }
 pub fn set_notify_backup_results(enabled: bool) -> Result<(), String> {
-    with_backup_lock(|| {
+    with_config_lock(|| {
         let (mut config, _) = load_config_unlocked();
         config.notify_backup_results = enabled;
         save_config_unlocked(&config)
@@ -164,7 +172,7 @@ pub fn run_if_due() -> Result<Option<PathBuf>, String> {
 }
 
 fn run_if_due_unlocked() -> Result<Option<PathBuf>, String> {
-    let (mut config, _) = load_config_unlocked();
+    let (config, _) = with_config_lock(load_config_unlocked);
     if !config.enabled {
         return Ok(None);
     }
@@ -180,8 +188,11 @@ fn run_if_due_unlocked() -> Result<Option<PathBuf>, String> {
     let timestamp = now;
     let path = directory.join(format!("saved-projects-{timestamp}.json"));
     favorites::export_to(&path, true)?;
-    config.last_backup_unix = now;
-    save_config_unlocked(&config)?;
+    with_config_lock(|| {
+        let (mut current_config, _) = load_config_unlocked();
+        current_config.last_backup_unix = now;
+        save_config_unlocked(&current_config)
+    })?;
     let mut backups: Vec<_> = fs::read_dir(&directory)
         .map_err(|e| format!("Could not list scheduled backups: {e}"))?
         .flatten()
