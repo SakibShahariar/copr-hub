@@ -435,7 +435,6 @@ pub(super) fn build_activity_page(
                 Some("clear"),
                 {
                     let refresh_button = refresh_button.clone();
-                    let refresh_button = refresh_button.clone();
                     let status = status.clone();
                     let list = list.clone();
                     let feedback = feedback.clone();
@@ -446,7 +445,6 @@ pub(super) fn build_activity_page(
                         feedback.set_visible(true);
                         feedback.set_text("Clearing activity history…");
                         clear_button.set_sensitive(false);
-                        let refresh_button = refresh_button.clone();
                         let refresh_button = refresh_button.clone();
                         let status = status.clone();
                         let list = list.clone();
