@@ -453,7 +453,7 @@ fn show_build_targets(
     dialog.present(Some(parent));
 }
 
-pub(super) fn confirm_package_operation<F: Fn() + Clone + 'static>(
+pub(crate) fn confirm_package_operation<F: Fn() + Clone + 'static>(
     parent: &impl IsA<gtk::Widget>,
     package_name: String,
     install: bool,
