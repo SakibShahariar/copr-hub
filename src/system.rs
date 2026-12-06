@@ -86,8 +86,8 @@ fn output_with_timeout_cancellable(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
-    let mut stdout = child.stdout.take().expect("stdout was configured as piped");
-    let mut stderr = child.stderr.take().expect("stderr was configured as piped");
+    let stdout = child.stdout.take().expect("stdout was configured as piped");
+    let stderr = child.stderr.take().expect("stderr was configured as piped");
     let stdout_reader = thread::spawn(move || read_bounded(stdout, MAX_COMMAND_STDOUT_BYTES));
     let stderr_reader = thread::spawn(move || read_bounded(stderr, MAX_COMMAND_STDERR_BYTES));
     let started = Instant::now();

@@ -132,9 +132,6 @@ fn save_config_unlocked(config: &BackupScheduleConfig) -> Result<(), String> {
         .map_err(|e| format!("Could not create backup configuration directory: {e}"))?;
     storage::atomic_write(&path, &bytes).map_err(|e| format!("Could not save backup schedule: {e}"))
 }
-pub fn save_config(config: &BackupScheduleConfig) -> Result<(), String> {
-    with_backup_lock(|| save_config_unlocked(config))
-}
 pub fn set_enabled_with_notice(enabled: bool) -> Result<Option<String>, String> {
     with_backup_lock(|| {
         let (mut config, notice) = load_config_unlocked();
@@ -142,9 +139,6 @@ pub fn set_enabled_with_notice(enabled: bool) -> Result<Option<String>, String> 
         save_config_unlocked(&config)?;
         Ok(notice)
     })
-}
-pub fn set_enabled(enabled: bool) -> Result<(), String> {
-    set_enabled_with_notice(enabled).map(|_| ())
 }
 pub fn set_notify_backup_results(enabled: bool) -> Result<(), String> {
     with_backup_lock(|| {
