@@ -396,16 +396,16 @@ pub(super) fn build_saved_page(
             dialog.show();
         }
     });
-    transfer::connect_import_button(
-        &import,
-        &refresh,
-        &refresh_generation,
-        &navigation,
-        &status,
+    transfer::connect_import_button(transfer::ImportPageContext {
+        import: &import,
+        refresh: &refresh,
+        refresh_generation: &refresh_generation,
+        navigation,
+        status: &status,
         parent,
-        &list,
-        &feedback,
-    );
+        list: &list,
+        feedback: &feedback,
+    });
     compare.connect_clicked({
         let parent = parent.clone();
         move |_| show_compare_picker(&parent)

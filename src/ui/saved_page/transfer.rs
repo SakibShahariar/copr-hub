@@ -72,16 +72,28 @@ fn confirm_export_overwrite(
     dialog.present(Some(parent));
 }
 
-pub(super) fn connect_import_button(
-    import: &gtk::Button,
-    refresh: &gtk::Button,
-    refresh_generation: &Rc<RefCell<u64>>,
-    navigation: &adw::NavigationView,
-    status: &adw::StatusPage,
-    parent: &adw::ApplicationWindow,
-    list: &gtk::ListBox,
-    feedback: &gtk::Label,
-) {
+pub(super) struct ImportPageContext<'a> {
+    pub(super) import: &'a gtk::Button,
+    pub(super) refresh: &'a gtk::Button,
+    pub(super) refresh_generation: &'a Rc<RefCell<u64>>,
+    pub(super) navigation: &'a adw::NavigationView,
+    pub(super) status: &'a adw::StatusPage,
+    pub(super) parent: &'a adw::ApplicationWindow,
+    pub(super) list: &'a gtk::ListBox,
+    pub(super) feedback: &'a gtk::Label,
+}
+
+pub(super) fn connect_import_button(context: ImportPageContext<'_>) {
+    let ImportPageContext {
+        import,
+        refresh,
+        refresh_generation,
+        navigation,
+        status,
+        parent,
+        list,
+        feedback,
+    } = context;
     import.connect_clicked({
         let refresh_button = refresh.clone();
         let generation = refresh_generation.clone();
