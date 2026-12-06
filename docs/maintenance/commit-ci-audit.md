@@ -487,3 +487,64 @@ This section records every direct-to-master commit after the previous ledger tab
 - Formatting, installer-script checks, shell lint, desktop metadata validation, and 148/149 unit tests passed. `system::tests::system_command_runs_fake_dnf_rpm_and_pkexec_with_safe_environment` failed when `Command::output()` returned `ExecutableFileBusy` (ETXTBSY) for a freshly written fake script.
 - Classification: flaky test setup unrelated to the mode-only change. The fake executables lived in a PID-only temp directory and were exec'd immediately after being written in place, so a stale or still-open inode from another run could block exec.
 - Fix in this commit: give the temp directory a per-invocation nanosecond suffix and install each fake script by `fs::rename` from a staged file, so exec always sees a fresh inode. Verified locally with formatting, Clippy, `cargo check --all-targets`, 149/149 tests, and 40 repeated runs of the affected test.
+
+## Follow-up review after 18b0824 (catch-up through 0df9cf4)
+
+CI results below were queried per commit on 2026-12-06. Red entries were each followed by a green follow-up commit; the two unavailable entries had no CI run returned by the query and are recorded as unavailable, not as passes.
+
+| Commit SHA | Subject | CI result / workflow run |
+|---|---|---|
+| `14ef4ea940b31420437f2d99aad10ceb328dca10` | test(system): avoid ETXTBSY in fake command test | green (#45445751358) |
+| `7a52d05235aa33b29dda0c7c096fd7caaca24418` | feat(ui): use AdwAlertDialog and refresh app icon | red (#45452414900) |
+| `933d6cbe584a36a83a44a39a1613d32bd3897d29` | fix(ui): use AdwDialog for all modal secondary views | green (#46416426875) |
+| `adc0d3db8c5e2e032c092011fe18e169ea8f73a8` | style(ui): modernize Discover page and application toolbar | green (#46420038051) |
+| `12023f55e26d01a33855108e94334c7e63513c62` | fix(discover): keep result rows compact | green (#46422841333) |
+| `b2424e54c9801feec3abe86d5c23f264ea89ff71` | style(ui): modernize all remaining pages | green (#46426602263) |
+| `26acf08b9e44950b34b9848dfb841eb17d375bb2` | fix(ui): label the overflow menu actions | green (#46427836565) |
+| `9d7b97298dced35482e31b5b09a53f1d0a8ff20f` | fix(saved): give the saved-project list a proper empty state | green (#46429695008) |
+| `4a507793cb3116f178fe8f07f59622464cc842e5` | fix(saved): give the project list a real minimum height | green (#46431045405) |
+| `b24f6ccb2679847ddda323c59015bc8868a11b93` | feat(ui): open project details as an in-app page | green (#46435061615) |
+| `eb1de1331cb6fd43a52a79cc52911dc67ed2bfd6` | feat(installed): open package details when a row is activated | green (#46437522287) |
+| `6f14e488983d8f076598d4a1bc911640f51d577e` | feat(repositories): open repository details when a row is activated | green (#46442642995) |
+| `52a5a2ed34bfb1899bf6dd25722c11a9a65b0dd0` | style(repositories): modernize the manage dialog | green (#46444027657) |
+| `7b79cf488fc67d63c541711e13f7015a8f588ad9` | refactor(repositories): move manage actions onto the details page | green (#46445233632) |
+| `f75e1e9d370d0fa00fad660063c604d11da3e613` | perf(ui): move activity writes off the GTK thread | green (#46575347391) |
+| `5cfe465eca122d0a9509afae16226a18c75dc282` | perf(saved): load favorites off-thread and debounce threshold writes | green (#46576002950) |
+| `95df7347a0e7d9ed0f12a57f4c212b066e915b33` | perf(http): reuse blocking clients across requests | green (#46576146543) |
+| `9e089e89ad72e06bf9ef5e0994216dc9f2448547` | perf(ui): cache filter state for large lists | red (#46576620389) |
+| `8beaec2c83c15b9ca5426911094802b03355780c` | style(activity): move filter test module to end of file | green (#46576738293) |
+| `b7386ad2671d82ce1ca05a43da4e269db0a0c35d` | perf(ui): avoid full char vectors when formatting descriptions | red (#46576911958) |
+| `adafb654ef0eba6bee696fa326207d9b9c19601c` | style(copr): satisfy clippy iterator lint in description formatter | green (#46577238922) |
+| `f23ba2580a8edf42610ffc14dcb768313dd9e230` | perf(saved): run export and import preview off the GTK thread | green (#46804961662) |
+| `f767f229025ff987345a27dffda85327dbe5d8ca` | perf(favorites): cache saved-project identities | red (#46805468241) |
+| `bc7c68b4c39a9aaec0f2549faafee41ae5b7cfbf` | perf(ui): defer startup cleanup until after the window appears | green (#46805765207) |
+| `81b59811d8d505d5510eac863c260291c3dab285` | perf(repositories): prime DNF origin cache in one task | green (#46806031463) |
+| `cf84aa68da0291495fbabe69680699ae9821468b` | perf(details): load project snapshots once per page | green (#46806514433) |
+| `46dfa60d7aba97688b0bb0858d5f21fbe8886a71` | perf(system): cache the parsed Fedora release | unavailable (—) |
+| `ef7ff845f36abe8851fa297d22b914c7cc1a0597` | perf(monitoring): check saved projects with bounded concurrency | green (#46806951812) |
+| `2db15ff0a7cbdd3690782cf5652ae7babb021ae0` | perf(discover): cap and append search results incrementally | green (#46809230542) |
+| `941eb15504096a619b8764b66974db0891cb938f` | perf(details): skip redundant monitor and matrix rebuilds | green (#46810089108) |
+| `0cecb58a531a273d27d01fbae724922982deb6b4` | fix(ui): restore behaviors affected by recent refactors | unavailable (—) |
+| `8011cd36f940ea6cfac3d02cc4d230f4fbc1482c` | docs: align feature guide with current behavior | green (#46819833313) |
+| `549d629f904c683bf04a15342a0a4e099022ceaf` | fix(favorites): remove only the targeted saved-project entry | green (#46940042656) |
+| `f5815eb410affd2f312d0b5389a1502eaf3c2a87` | fix(favorites): unify import limits with the saved-list limits | green (#46941005067) |
+| `d7ea5bed7b85a4a5ee11f7954b43c0603c5ca58c` | fix(storage): distinguish atomic-write failures by cause | red (#46942327807) |
+| `2c8b4ef266f0014dc003071479d0bf4c3a809173` | fix(storage): fix Clippy io_other_error in write-guidance test | green (#46946656064) |
+| `825b91807ac36f753d469e6098db281b5db6792d` | fix(ui): keep backup failure summaries aligned with storage guidance | green (#46947700904) |
+| `ff7289c99933f35c714a0b269c91cd29296a089e` | fix(favorites): keep internal errors out of user-facing messages | green (#47284819127) |
+| `6f7e3ba9ada57527be10bc9c4e4ce8979eb84a51` | fix(favorites): import the validated preview snapshot | green (#47285385417) |
+| `cb8d66d4349ac470f0406f43f365e1fd72ac3f48` | fix(favorites): confirm overwrite before replacing an export | green (#47286115963) |
+| `437e543538e7c688977782cc4b484c9d059e5b50` | perf(monitoring): use one no-retry request per project | green (#47291664145) |
+| `1f1b192af3e3e7fb4240bb1b5a2e3e856e349647` | feat(monitoring): apply owner alert and baseline decisions | green (#47477523944) |
+| `afc65b64643129774585570026ecf4417a3fc590` | fix(monitoring): preserve and report corrupt settings and state | green (#47478930010) |
+| `f30d5fa1aa98272e835b1c82d6670b84025ce091` | feat(discover): add Newest first search ordering | green (#47480520475) |
+| `fc376bee3b68abb25782a7ece51ebe77d46c7244` | feat(system): allow cancelling privileged operations | green (#47481174900) |
+| `5d47915e7e4b40835954bc4686701f8d3a497124` | feat(details): show COPR package download totals | green (#47482213992) |
+| `ec8be230f13278e2d20a595ff5cadca202f9bc3c` | feat(compare): include reported downloads in project comparison | green (#47483237294) |
+| `f41beb2b1d008c0ecd38841929d83fc6e796a0f7` | feat(discover): rank up to 100 results by reported downloads | green (#47604649538) |
+| `e5b99ffdf2270af6580c7a87a9775f417d841d04` | feat(ui): show actual app icons when available locally or remotely | green (#47606714718) |
+| `d294abf02e1e8dc4a725116690ca97c918cb98fa` | fix(ui): guard refresh actions and clarify compatibility | green (#47610311716) |
+| `8b2491ade8b51af8939f57baa79a8c921d0dbde5` | fix(errors): hide raw command output and improve failure recovery | green (#47612342602) |
+| `476f71358591fa6887e28136c8673e937a26fa97` | refactor(ui): split project-details logic and saved comparison | green (#47612680154) |
+| `a95e02deb73d96859063e92d3c89ef6a9403b569` | style(activity): remove duplicate refresh-button clones | green (#47612729838) |
+| `0df9cf453bf4b9833e1874b342de4633035e4ee7` | fix(ui): escape markup in dynamic row titles and subtitles | green (#47620906840) |

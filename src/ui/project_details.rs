@@ -476,6 +476,26 @@ fn populate_project_details(
         let adjustment = adjustment.clone();
         move |_| adjustment.set_value(initial_scroll_position)
     });
+    if initial_scroll_position > 0.0 {
+        // The new content may not have its final allocation yet when the
+        // page is mapped (async sections render afterwards), so setting the
+        // saved position on map can clamp to 0. Re-apply it once the
+        // adjustment range is tall enough to reach it, then stop intervening.
+        let handler_id = Rc::new(Cell::new(None));
+        let connected_id = adjustment.connect_changed({
+            let handler_id = handler_id.clone();
+            move |adjustment| {
+                let maximum = adjustment.upper() - adjustment.page_size();
+                if maximum >= initial_scroll_position {
+                    if let Some(id) = handler_id.take() {
+                        adjustment.disconnect(id);
+                    }
+                    adjustment.set_value(initial_scroll_position);
+                }
+            }
+        });
+        handler_id.set(Some(connected_id));
+    }
     let header = adw::HeaderBar::new();
     header.set_show_back_button(true);
     let toolbar = adw::ToolbarView::new();
