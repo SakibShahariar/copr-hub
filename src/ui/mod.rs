@@ -6,7 +6,7 @@ mod repositories_page;
 mod saved_page;
 use crate::{activity, backups, copr, favorites, monitoring, snapshots, system, upstream};
 use adw::prelude::*;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fs;
 use std::rc::Rc;
 

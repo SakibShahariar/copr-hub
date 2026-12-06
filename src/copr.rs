@@ -155,30 +155,62 @@ pub struct ProjectMonitor {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FedoraCompatibility {
     Compatible,
+    PartiallyCompatible,
     Incompatible,
     Unknown,
+}
+
+pub fn current_fedora_arch() -> Option<&'static str> {
+    match std::env::consts::ARCH {
+        "x86_64" => Some("x86_64"),
+        "aarch64" => Some("aarch64"),
+        "powerpc64" => Some("ppc64le"),
+        "s390x" => Some("s390x"),
+        _ => None,
+    }
 }
 
 pub fn fedora_compatibility(
     monitor: &ProjectMonitor,
     fedora_release: Option<u32>,
 ) -> FedoraCompatibility {
+    fedora_compatibility_for_arch(monitor, fedora_release, current_fedora_arch())
+}
+
+pub fn fedora_compatibility_for_arch(
+    monitor: &ProjectMonitor,
+    fedora_release: Option<u32>,
+    arch: Option<&str>,
+) -> FedoraCompatibility {
     let Some(fedora_release) = fedora_release else {
         return FedoraCompatibility::Unknown;
     };
-    let target_prefix = format!("fedora-{fedora_release}-");
+    if monitor.packages.is_empty() {
+        return FedoraCompatibility::Unknown;
+    }
+    let target_prefix = match arch {
+        Some(arch) => format!("fedora-{fedora_release}-{arch}"),
+        None => format!("fedora-{fedora_release}-"),
+    };
+    let mut compatible_packages = 0usize;
     let mut has_targets = false;
-
     for package in &monitor.packages {
+        let mut package_compatible = false;
         for target in package.chroots.keys() {
             has_targets = true;
-            if target.starts_with(&target_prefix) {
-                return FedoraCompatibility::Compatible;
+            if target == &target_prefix || (arch.is_none() && target.starts_with(&target_prefix)) {
+                package_compatible = true;
             }
         }
+        if package_compatible {
+            compatible_packages += 1;
+        }
     }
-
-    if has_targets {
+    if compatible_packages == monitor.packages.len() && compatible_packages > 0 {
+        FedoraCompatibility::Compatible
+    } else if compatible_packages > 0 {
+        FedoraCompatibility::PartiallyCompatible
+    } else if has_targets {
         FedoraCompatibility::Incompatible
     } else {
         FedoraCompatibility::Unknown
@@ -1364,11 +1396,15 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            fedora_compatibility(&monitor, Some(44)),
+            fedora_compatibility_for_arch(&monitor, Some(44), Some("x86_64")),
             FedoraCompatibility::Compatible
         );
         assert_eq!(
-            fedora_compatibility(&monitor, Some(45)),
+            fedora_compatibility_for_arch(&monitor, Some(44), Some("aarch64")),
+            FedoraCompatibility::Incompatible
+        );
+        assert_eq!(
+            fedora_compatibility_for_arch(&monitor, Some(45), Some("x86_64")),
             FedoraCompatibility::Incompatible
         );
         assert_eq!(
@@ -1383,6 +1419,21 @@ mod tests {
         assert_eq!(
             fedora_compatibility(&empty, Some(44)),
             FedoraCompatibility::Unknown
+        );
+    }
+
+    #[test]
+    fn fedora_compatibility_is_partial_when_only_some_packages_match() {
+        let monitor: ProjectMonitor = serde_json::from_str(
+            r#"{"packages":[
+                {"name":"demo","chroots":{"fedora-44-x86_64":{"state":"succeeded"}}},
+                {"name":"other","chroots":{"fedora-43-x86_64":{"state":"succeeded"}}}
+            ]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            fedora_compatibility_for_arch(&monitor, Some(44), Some("x86_64")),
+            FedoraCompatibility::PartiallyCompatible
         );
     }
 

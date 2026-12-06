@@ -6,6 +6,8 @@ struct StatusArea {
     status: adw::StatusPage,
     card: gtk::Box,
     navigation: adw::NavigationView,
+    refresh_button: gtk::Button,
+    check_updates_button: gtk::Button,
 }
 
 pub(super) fn build_installed_page(
@@ -174,6 +176,8 @@ pub(super) fn build_installed_page(
     });
 
     refresh.connect_clicked({
+        let refresh_button = refresh.clone();
+        let check_updates_button = check_updates.clone();
         let navigation = navigation.clone();
         let status = status.clone();
         let feedback_card = feedback_card.clone();
@@ -190,10 +194,14 @@ pub(super) fn build_installed_page(
                 &feedback_card,
                 &feedback,
                 &repair_permissions,
+                &refresh_button,
+                &check_updates_button,
             )
         }
     });
     check_updates.connect_clicked({
+        let refresh_button = refresh.clone();
+        let check_updates_button = check_updates.clone();
         let navigation = navigation.clone();
         let status = status.clone();
         let feedback_card = feedback_card.clone();
@@ -210,10 +218,14 @@ pub(super) fn build_installed_page(
                 &feedback_card,
                 &feedback,
                 &repair_permissions,
+                &refresh_button,
+                &check_updates_button,
             )
         }
     });
     repair_permissions.connect_clicked({
+        let refresh_button = refresh.clone();
+        let check_updates_button = check_updates.clone();
         let navigation = navigation.clone();
         let status = status.clone();
         let feedback_card = feedback_card.clone();
@@ -227,6 +239,8 @@ pub(super) fn build_installed_page(
             feedback_card.set_visible(true);
             feedback.set_visible(true);
             feedback.set_text("Requesting administrator authorization to repair DNF5 permissions…");
+            let refresh_button = refresh_button.clone();
+            let check_updates_button = check_updates_button.clone();
             let navigation = navigation.clone();
             let status = status.clone();
             let feedback_card = feedback_card.clone();
@@ -248,6 +262,8 @@ pub(super) fn build_installed_page(
                             &feedback_card,
                             &feedback,
                             &repair_permissions,
+                            &refresh_button,
+                            &check_updates_button,
                         );
                     }
                     Ok(Err(error)) => {
@@ -272,11 +288,14 @@ pub(super) fn build_installed_page(
         &feedback_card,
         &feedback,
         &repair_permissions,
+        &refresh,
+        &check_updates,
     );
 
     scroll_page(&content)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn refresh_installed_packages(
     parent: &adw::ApplicationWindow,
     navigation: &adw::NavigationView,
@@ -285,7 +304,11 @@ fn refresh_installed_packages(
     feedback_card: &gtk::Box,
     feedback: &gtk::Label,
     repair_permissions: &gtk::Button,
+    refresh_button: &gtk::Button,
+    check_updates_button: &gtk::Button,
 ) {
+    refresh_button.set_sensitive(false);
+    check_updates_button.set_sensitive(false);
     repair_permissions.set_visible(false);
     repair_permissions.set_sensitive(true);
     repair_permissions.set_label("Fix DNF permissions");
@@ -308,9 +331,13 @@ fn refresh_installed_packages(
         status: status.clone(),
         card: feedback_card.clone(),
         navigation: navigation.clone(),
+        refresh_button: refresh_button.clone(),
+        check_updates_button: check_updates_button.clone(),
     };
     let feedback = feedback.clone();
     let repair_permissions = repair_permissions.clone();
+    let refresh_button = refresh_button.clone();
+    let check_updates_button = check_updates_button.clone();
     gtk::glib::MainContext::default().spawn_local(async move {
         let response = gtk::gio::spawn_blocking(system::list_installed_copr_packages).await;
         match response {
@@ -373,9 +400,12 @@ fn refresh_installed_packages(
                 repair_permissions.set_visible(false);
             }
         }
+        refresh_button.set_sensitive(true);
+        check_updates_button.set_sensitive(true);
     });
 }
 
+#[allow(clippy::too_many_arguments)]
 fn refresh_installed_package_updates(
     parent: &adw::ApplicationWindow,
     navigation: &adw::NavigationView,
@@ -384,7 +414,11 @@ fn refresh_installed_package_updates(
     feedback_card: &gtk::Box,
     feedback: &gtk::Label,
     repair_permissions: &gtk::Button,
+    refresh_button: &gtk::Button,
+    check_updates_button: &gtk::Button,
 ) {
+    refresh_button.set_sensitive(false);
+    check_updates_button.set_sensitive(false);
     repair_permissions.set_visible(false);
     show_status(
         status,
@@ -405,9 +439,13 @@ fn refresh_installed_package_updates(
         status: status.clone(),
         card: feedback_card.clone(),
         navigation: navigation.clone(),
+        refresh_button: refresh_button.clone(),
+        check_updates_button: check_updates_button.clone(),
     };
     let feedback = feedback.clone();
     let repair_permissions = repair_permissions.clone();
+    let refresh_button = refresh_button.clone();
+    let check_updates_button = check_updates_button.clone();
     gtk::glib::MainContext::default().spawn_local(async move {
         let response = gtk::gio::spawn_blocking(|| {
             (
@@ -516,6 +554,8 @@ fn refresh_installed_package_updates(
                 repair_permissions.set_visible(false);
             }
         }
+        refresh_button.set_sensitive(true);
+        check_updates_button.set_sensitive(true);
     });
 }
 
@@ -625,6 +665,8 @@ fn render_installed_package_rows(
                 let refresh_feedback = feedback.clone();
                 let refresh_parent = parent.clone();
                 let refresh_navigation = area.navigation.clone();
+                let refresh_button = area.refresh_button.clone();
+                let refresh_check_updates_button = area.check_updates_button.clone();
                 let refresh_repair_permissions = repair_permissions.clone();
                 confirm_package_operation(
                     &parent,
@@ -641,6 +683,8 @@ fn render_installed_package_rows(
                             &refresh_card,
                             &refresh_feedback,
                             &refresh_repair_permissions,
+                            &refresh_button,
+                            &refresh_check_updates_button,
                         )
                     },
                 );

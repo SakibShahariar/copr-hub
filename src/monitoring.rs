@@ -476,7 +476,11 @@ where
         }
     }
 
-    save(&state)?;
+    if let Err(error) = save(&state) {
+        eprintln!(
+            "Could not save monitoring state; generated alerts will still be reported: {error}"
+        );
+    }
     for (project, summary) in activity_changes {
         record_activity_change(&project, &summary);
     }
@@ -484,7 +488,7 @@ where
 }
 
 /// Update all monitoring baselines from one cycle and write the state file once.
-/// A failed state write returns an error and suppresses the cycle's alerts.
+/// A failed state write is logged and does not suppress the cycle's alerts.
 pub fn record_observations(
     observations: &[MonitoringObservation],
 ) -> Result<Vec<(String, String, Vec<String>)>, String> {
@@ -507,7 +511,7 @@ mod tests {
     }
 
     #[test]
-    fn pruning_removes_only_projects_that_are_no_longer_saved() {
+    fn migration_retains_baselines_for_removed_projects() {
         let active = copr::CoprProject {
             owner: "alice".into(),
             name: "active".into(),
@@ -655,7 +659,7 @@ mod tests {
     }
 
     #[test]
-    fn batched_recording_persists_once_and_propagates_save_errors() {
+    fn batched_recording_persists_once_and_survives_save_errors() {
         let project = |owner: &str, name: &str| copr::CoprProject {
             owner: owner.into(),
             name: name.into(),
@@ -695,14 +699,66 @@ mod tests {
         assert_eq!(result.len(), 2);
         assert!(result.iter().all(|(_, _, alerts)| alerts.is_empty()));
 
-        let error = record_observations_with_state(
+        let result = record_observations_with_state(
             &observations,
             PersistedMonitoringState::default(),
             &MonitoringConfig::default(),
             |_| Err("disk full".to_string()),
         )
-        .unwrap_err();
-        assert_eq!(error, "disk full");
+        .unwrap();
+        assert_eq!(result.len(), 2);
+    }
+
+    #[test]
+    fn save_failure_does_not_suppress_new_failure_alert() {
+        let project = copr::CoprProject {
+            owner: "alice".into(),
+            name: "demo".into(),
+            description: None,
+            homepage: None,
+        };
+        let previous = state();
+        let state = PersistedMonitoringState {
+            projects: HashMap::from([(project_key(&project), previous)]),
+        };
+        let mut chroots = HashMap::new();
+        chroots.insert(
+            "fedora-44-x86_64".to_string(),
+            copr::ChrootBuild {
+                state: Some("failed".to_string()),
+                pkg_version: None,
+            },
+        );
+        let observation = MonitoringObservation {
+            project: project.clone(),
+            monitor: copr::ProjectMonitor {
+                packages: vec![copr::MonitoredPackage {
+                    name: "demo".to_string(),
+                    chroots,
+                }],
+                latest_build: Some(copr::ProjectBuildSummary {
+                    state: Some("failed".to_string()),
+                    started_on: None,
+                    ended_on: None,
+                    submitted_on: Some(1_800_000_000),
+                }),
+            },
+            release: None,
+        };
+
+        let result = record_observations_with_state(
+            &[observation],
+            state,
+            &MonitoringConfig::default(),
+            |_| Err("disk full".to_string()),
+        )
+        .unwrap();
+
+        assert_eq!(result.len(), 1);
+        assert!(result[0]
+            .2
+            .iter()
+            .any(|alert| alert.contains("newly failed")));
     }
 
     #[test]

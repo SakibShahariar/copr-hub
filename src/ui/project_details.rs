@@ -68,7 +68,8 @@ pub(super) fn show_project_details(navigation: &adw::NavigationView, project: &c
         .title(project.name.as_str())
         .build();
     let scroll_position = Rc::new(RefCell::new(0.0));
-    populate_project_details(&page, project, scroll_position, 0.0);
+    let refresh_in_flight = Rc::new(Cell::new(false));
+    populate_project_details(&page, project, scroll_position, 0.0, refresh_in_flight);
     navigation.push(&page);
 }
 
@@ -77,6 +78,7 @@ fn populate_project_details(
     project: &copr::CoprProject,
     scroll_position: Rc<RefCell<f64>>,
     initial_scroll_position: f64,
+    refresh_in_flight: Rc<Cell<bool>>,
 ) {
     let snapshot_state = SnapshotState::load(project);
     let initial_monitor = snapshot_state.get().and_then(|snapshot| snapshot.monitor);
@@ -302,6 +304,7 @@ fn populate_project_details(
     }
 
     let refresh = gtk::Button::with_label("Refresh");
+    refresh.set_sensitive(!refresh_in_flight.get());
     refresh.set_icon_name("view-refresh-symbolic");
     refresh.set_tooltip_text(Some(
         "Refresh build targets, history, and upstream release data",
@@ -312,11 +315,22 @@ fn populate_project_details(
         let project = project.clone();
         let page = page.downgrade();
         let scroll_position = scroll_position.clone();
+        let refresh_in_flight = refresh_in_flight.clone();
         move |_| {
+            if refresh_in_flight.get() {
+                return;
+            }
+            refresh_in_flight.set(true);
             if let Some(page) = page.upgrade() {
                 let position = *scroll_position.borrow();
                 page.set_child(None::<&gtk::Widget>);
-                populate_project_details(&page, &project, scroll_position.clone(), position);
+                populate_project_details(
+                    &page,
+                    &project,
+                    scroll_position.clone(),
+                    position,
+                    refresh_in_flight.clone(),
+                );
             }
         }
     });
@@ -669,6 +683,8 @@ fn populate_project_details(
         let project_data = project_for_snapshot.clone();
         let snapshot_state = snapshot_state.clone();
         let initial_monitor = initial_monitor.clone();
+        let refresh = refresh.clone();
+        let refresh_in_flight = refresh_in_flight.clone();
         gtk::glib::MainContext::default().spawn_local(async move {
             let fetch_owner = owner.clone();
             let fetch_name = name.clone();
@@ -752,6 +768,8 @@ fn populate_project_details(
                     status.set_text(&format!("{} · {note}", status.text()));
                 }
             }
+            refresh_in_flight.set(false);
+            refresh.set_sensitive(true);
         });
     }
 
@@ -796,7 +814,7 @@ fn populate_project_details(
                     }
                     update_release_notes_link(&release_notes, &release);
                     upstream_status.set_text(&format!(
-                        "Latest upstream stable release: {} ({}) · {}{}{}{}",
+                        "Latest stable GitHub/GitLab release: {} ({}) · {}{}{}{}",
                         release.version,
                         release.name,
                         date,
@@ -1087,7 +1105,10 @@ fn update_fedora_compatibility_status(label: &gtk::Label, monitor: &copr::Projec
     match system::current_fedora_release() {
         Some(release) => match copr::fedora_compatibility(monitor, Some(release)) {
             copr::FedoraCompatibility::Compatible => label.set_text(&format!(
-                "Fedora compatibility: compatible · COPR reports Fedora {release} build targets."
+                "Fedora compatibility: compatible · COPR reports Fedora {release} build targets for this architecture."
+            )),
+            copr::FedoraCompatibility::PartiallyCompatible => label.set_text(&format!(
+                "Fedora compatibility: partial · COPR reports Fedora {release} targets for this architecture for some packages, but not all."
             )),
             copr::FedoraCompatibility::Incompatible => label.set_text(&format!(
                 "Fedora compatibility: not compatible · no Fedora {release} build targets were reported."

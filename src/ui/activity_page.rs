@@ -318,6 +318,7 @@ pub(super) fn build_activity_page(
     });
 
     import.connect_clicked({
+        let refresh_button = refresh.clone();
         let status = status.clone();
         let parent = parent.clone();
         let list = list.clone();
@@ -334,6 +335,7 @@ pub(super) fn build_activity_page(
                 Some("Cancel"),
             );
             dialog.connect_response({
+                let refresh_button = refresh_button.clone();
                 let status = status.clone();
                 let list = list.clone();
                 let feedback = feedback.clone();
@@ -344,6 +346,7 @@ pub(super) fn build_activity_page(
                         match dialog.file().and_then(|file| file.path()) {
                             Some(path) => {
                                 feedback.set_text("Importing activity history…");
+                                let refresh_button = refresh_button.clone();
                                 let status = status.clone();
                                 let list = list.clone();
                                 let feedback = feedback.clone();
@@ -361,6 +364,7 @@ pub(super) fn build_activity_page(
                                                 &list,
                                                 &feedback,
                                                 &refresh_generation,
+                                                &refresh_button,
                                             );
                                             feedback.set_text(&format!(
                                                 "Imported {} new event(s) from {} backup entries; skipped {} duplicate(s) and {} older event(s) beyond the history limit.",
@@ -393,13 +397,23 @@ pub(super) fn build_activity_page(
     });
 
     refresh.connect_clicked({
+        let refresh_button = refresh.clone();
         let status = status.clone();
         let list = list.clone();
         let feedback = feedback.clone();
         let refresh_generation = refresh_generation.clone();
-        move |_| refresh_activity(&status, &list, &feedback, &refresh_generation)
+        move |_| {
+            refresh_activity(
+                &status,
+                &list,
+                &feedback,
+                &refresh_generation,
+                &refresh_button,
+            )
+        }
     });
     clear.connect_clicked({
+        let refresh_button = refresh.clone();
         let status = status.clone();
         let list = list.clone();
         let feedback = feedback.clone();
@@ -420,6 +434,8 @@ pub(super) fn build_activity_page(
             dialog.connect_response(
                 Some("clear"),
                 {
+                    let refresh_button = refresh_button.clone();
+                    let refresh_button = refresh_button.clone();
                     let status = status.clone();
                     let list = list.clone();
                     let feedback = feedback.clone();
@@ -430,6 +446,8 @@ pub(super) fn build_activity_page(
                         feedback.set_visible(true);
                         feedback.set_text("Clearing activity history…");
                         clear_button.set_sensitive(false);
+                        let refresh_button = refresh_button.clone();
+                        let refresh_button = refresh_button.clone();
                         let status = status.clone();
                         let list = list.clone();
                         let feedback = feedback.clone();
@@ -445,6 +463,7 @@ pub(super) fn build_activity_page(
                                         &list,
                                         &feedback,
                                         &refresh_generation,
+                                        &refresh_button,
                                     );
                                     feedback.set_visible(true);
                                     feedback.set_text("Activity history cleared.");
@@ -461,8 +480,9 @@ pub(super) fn build_activity_page(
             dialog.present(Some(&parent));
         }
     });
-    refresh_activity(&status, &list, &feedback, &refresh_generation);
+    refresh_activity(&status, &list, &feedback, &refresh_generation, &refresh);
     stack.connect_visible_child_name_notify({
+        let refresh_button = refresh.clone();
         let status = status.clone();
         let list = list.clone();
         let feedback = feedback.clone();
@@ -470,7 +490,13 @@ pub(super) fn build_activity_page(
         let refresh_generation = refresh_generation.clone();
         move |_| {
             if stack.visible_child_name().as_deref() == Some("activity") {
-                refresh_activity(&status, &list, &feedback, &refresh_generation);
+                refresh_activity(
+                    &status,
+                    &list,
+                    &feedback,
+                    &refresh_generation,
+                    &refresh_button,
+                );
             }
         }
     });
@@ -493,7 +519,9 @@ fn refresh_activity(
     list: &gtk::ListBox,
     feedback: &gtk::Label,
     generation: &Rc<RefCell<u64>>,
+    refresh_button: &gtk::Button,
 ) {
+    refresh_button.set_sensitive(false);
     let request_id = {
         let mut generation = generation.borrow_mut();
         *generation = generation.wrapping_add(1);
@@ -511,6 +539,7 @@ fn refresh_activity(
     let list = list.clone();
     let feedback = feedback.clone();
     let generation = generation.clone();
+    let refresh_button = refresh_button.clone();
     gtk::glib::MainContext::default().spawn_local(async move {
         let result = gtk::gio::spawn_blocking(activity::load).await;
         if *generation.borrow() != request_id {
@@ -559,7 +588,13 @@ fn refresh_activity(
             Ok(Err(error)) => {
                 show_content(&status, &list, &feedback);
                 feedback.set_text(&error);
-                add_activity_recovery_action(&status, &list, &feedback, &generation);
+                add_activity_recovery_action(
+                    &status,
+                    &list,
+                    &feedback,
+                    &generation,
+                    &refresh_button,
+                );
             }
             Err(_) => {
                 show_status(
@@ -572,6 +607,7 @@ fn refresh_activity(
                 );
             }
         }
+        refresh_button.set_sensitive(true);
     });
 }
 
@@ -580,17 +616,20 @@ fn add_activity_recovery_action(
     list: &gtk::ListBox,
     feedback: &gtk::Label,
     generation: &Rc<RefCell<u64>>,
+    refresh_button: &gtk::Button,
 ) {
     let recover = gtk::Button::with_label("Preserve damaged history and start fresh…");
     recover.set_halign(gtk::Align::Start);
     recover.add_css_class("destructive-action");
     recover.connect_clicked({
+        let refresh_button = refresh_button.clone();
         let status = status.clone();
         let list = list.clone();
         let feedback = feedback.clone();
         let generation = generation.clone();
         move |button| {
             feedback.set_visible(true);
+            let refresh_button = refresh_button.clone();
             let status = status.clone();
             let dialog = adw::AlertDialog::builder()
                 .heading("Preserve damaged activity history?")
@@ -605,6 +644,7 @@ fn add_activity_recovery_action(
             dialog.connect_response(
                 Some("recover"),
                 {
+                    let refresh_button = refresh_button.clone();
                     let status = status.clone();
                     let list = list.clone();
                     let feedback = feedback.clone();
@@ -614,6 +654,7 @@ fn add_activity_recovery_action(
                         dialog.close();
                         button.set_sensitive(false);
                         feedback.set_text("Preserving damaged activity history…");
+                        let refresh_button = refresh_button.clone();
                         let status = status.clone();
                         let list = list.clone();
                         let feedback = feedback.clone();
@@ -624,7 +665,13 @@ fn add_activity_recovery_action(
                             button.set_sensitive(true);
                             match result {
                                 Ok(Ok(backup)) => {
-                                    refresh_activity(&status, &list, &feedback, &generation);
+                                    refresh_activity(
+                                        &status,
+                                        &list,
+                                        &feedback,
+                                        &generation,
+                                        &refresh_button,
+                                    );
                                     feedback.set_visible(true);
                                     feedback.set_text(&format!(
                                         "Damaged history was preserved at {}. A fresh activity history is ready.",

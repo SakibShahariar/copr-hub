@@ -388,6 +388,7 @@ pub(super) fn build_saved_page(
         }
     });
     import.connect_clicked({
+        let refresh_button = refresh.clone();
         let generation = refresh_generation.clone();
         let navigation = navigation.clone();
         let status = status.clone();
@@ -405,6 +406,7 @@ pub(super) fn build_saved_page(
                 Some("Cancel"),
             );
             dialog.connect_response({
+                let refresh_button = refresh_button.clone();
                 let generation = generation.clone();
                 let navigation = navigation.clone();
                 let status = status.clone();
@@ -416,6 +418,7 @@ pub(super) fn build_saved_page(
                     if response == gtk::ResponseType::Accept {
                         match dialog.file().and_then(|file| file.path()) {
                             Some(path) => {
+                                let refresh_button = refresh_button.clone();
                                 let generation = generation.clone();
                                 let navigation = navigation.clone();
                                 let status = status.clone();
@@ -460,6 +463,7 @@ pub(super) fn build_saved_page(
                                     confirmation.connect_response(
                                         Some("import"),
                                         {
+                                            let refresh_button = refresh_button.clone();
                                             let generation = generation.clone();
                                             let navigation = navigation.clone();
                                             let status = status.clone();
@@ -471,6 +475,7 @@ pub(super) fn build_saved_page(
                                             move |confirmation, _response| {
                                                 confirmation.close();
                                                 feedback.set_text("Importing saved projects…");
+                                                let refresh_button = refresh_button.clone();
                                                 let generation = generation.clone();
                                                 let navigation = navigation.clone();
                                                 let status = status.clone();
@@ -494,6 +499,7 @@ pub(super) fn build_saved_page(
                                                                 &list,
                                                                 &feedback,
                                                                 &generation,
+                                                                &refresh_button,
                                                             );
                                                             feedback.set_text(&format!(
                                                                 "Imported {added} new project(s); existing saved projects were preserved."
@@ -542,6 +548,7 @@ pub(super) fn build_saved_page(
         move |_| show_compare_picker(&parent)
     });
     refresh.connect_clicked({
+        let refresh_button = refresh.clone();
         let generation = refresh_generation.clone();
         let navigation = navigation.clone();
         let status = status.clone();
@@ -549,7 +556,15 @@ pub(super) fn build_saved_page(
         let list = list.clone();
         let feedback = feedback.clone();
         move |_| {
-            refresh_saved_projects(&parent, &navigation, &status, &list, &feedback, &generation)
+            refresh_saved_projects(
+                &parent,
+                &navigation,
+                &status,
+                &list,
+                &feedback,
+                &generation,
+                &refresh_button,
+            )
         }
     });
     refresh_saved_projects(
@@ -559,8 +574,10 @@ pub(super) fn build_saved_page(
         &list,
         &feedback,
         &refresh_generation,
+        &refresh,
     );
     stack.connect_visible_child_name_notify({
+        let refresh_button = refresh.clone();
         let generation = refresh_generation.clone();
         let navigation = navigation.clone();
         let status = status.clone();
@@ -577,6 +594,7 @@ pub(super) fn build_saved_page(
                     &list,
                     &feedback,
                     &generation,
+                    &refresh_button,
                 );
             }
         }
@@ -898,7 +916,9 @@ fn refresh_saved_projects(
     list: &gtk::ListBox,
     feedback: &gtk::Label,
     generation: &Rc<RefCell<u64>>,
+    refresh_button: &gtk::Button,
 ) {
+    refresh_button.set_sensitive(false);
     let request_id = {
         let mut generation = generation.borrow_mut();
         *generation = generation.wrapping_add(1);
@@ -920,6 +940,7 @@ fn refresh_saved_projects(
     let list = list.clone();
     let feedback = feedback.clone();
     let generation = generation.clone();
+    let refresh_button = refresh_button.clone();
     gtk::glib::MainContext::default().spawn_local(async move {
         let result = gtk::gio::spawn_blocking(favorites::load).await;
         if *generation.borrow() != request_id {
@@ -949,6 +970,7 @@ fn refresh_saved_projects(
                     &list,
                     &feedback,
                     &generation,
+                    &refresh_button,
                 );
             }
             Err(_) => {
@@ -962,6 +984,7 @@ fn refresh_saved_projects(
                 );
             }
         }
+        refresh_button.set_sensitive(true);
     });
 }
 
@@ -1102,11 +1125,13 @@ fn add_saved_recovery_action(
     list: &gtk::ListBox,
     feedback: &gtk::Label,
     generation: &Rc<RefCell<u64>>,
+    refresh_button: &gtk::Button,
 ) {
     let recover = gtk::Button::with_label("Preserve damaged saved data and start fresh…");
     recover.set_halign(gtk::Align::Start);
     recover.add_css_class("destructive-action");
     recover.connect_clicked({
+        let refresh_button = refresh_button.clone();
         let generation = generation.clone();
         let navigation = navigation.clone();
         let status = status.clone();
@@ -1131,6 +1156,7 @@ fn add_saved_recovery_action(
             dialog.connect_response(
                 Some("recover"),
                 {
+                    let refresh_button = refresh_button.clone();
                     let generation = generation.clone();
                     let navigation = navigation.clone();
                     let status = status.clone();
@@ -1142,6 +1168,7 @@ fn add_saved_recovery_action(
                         dialog.close();
                         button.set_sensitive(false);
                         feedback.set_text("Preserving damaged saved-project data…");
+                        let refresh_button = refresh_button.clone();
                         let generation = generation.clone();
                         let navigation = navigation.clone();
                         let status = status.clone();
@@ -1161,6 +1188,7 @@ fn add_saved_recovery_action(
                                         &list,
                                         &feedback,
                                         &generation,
+                                        &refresh_button,
                                     );
                                     feedback.set_visible(true);
                                     feedback.set_text(&format!(

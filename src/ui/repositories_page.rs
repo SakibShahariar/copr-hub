@@ -9,6 +9,7 @@ struct RepositoryContext<'a> {
     status: &'a adw::StatusPage,
     list: &'a gtk::ListBox,
     feedback: &'a gtk::Label,
+    refresh_button: &'a gtk::Button,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -119,14 +120,24 @@ pub(super) fn build_repositories_page(
     content.append(&list);
 
     refresh.connect_clicked({
+        let refresh_button = refresh.clone();
         let navigation = navigation.clone();
         let status = status.clone();
         let list = list.clone();
         let feedback = feedback.clone();
         let parent = parent.clone();
-        move |_| refresh_repositories(&parent, &navigation, &status, &list, &feedback)
+        move |_| {
+            refresh_repositories(
+                &parent,
+                &navigation,
+                &status,
+                &list,
+                &feedback,
+                &refresh_button,
+            )
+        }
     });
-    refresh_repositories(parent, navigation, &status, &list, &feedback);
+    refresh_repositories(parent, navigation, &status, &list, &feedback, &refresh);
 
     scroll_page(&content)
 }
@@ -137,8 +148,17 @@ fn refresh_repositories(
     status: &adw::StatusPage,
     list: &gtk::ListBox,
     feedback: &gtk::Label,
+    refresh_button: &gtk::Button,
 ) {
-    refresh_repositories_with_notice(parent, navigation, status, list, feedback, None);
+    refresh_repositories_with_notice(
+        parent,
+        navigation,
+        status,
+        list,
+        feedback,
+        refresh_button,
+        None,
+    );
 }
 
 fn refresh_repositories_with_notice(
@@ -147,8 +167,10 @@ fn refresh_repositories_with_notice(
     status: &adw::StatusPage,
     list: &gtk::ListBox,
     feedback: &gtk::Label,
+    refresh_button: &gtk::Button,
     notice: Option<String>,
 ) {
+    refresh_button.set_sensitive(false);
     system::invalidate_installed_package_origins();
     show_status(
         status,
@@ -165,6 +187,7 @@ fn refresh_repositories_with_notice(
     let status = status.clone();
     let list = list.clone();
     let feedback = feedback.clone();
+    let refresh_button = refresh_button.clone();
     gtk::glib::MainContext::default().spawn_local(async move {
         let response = gtk::gio::spawn_blocking(|| {
             let scan = system::scan_copr_repositories();
@@ -189,6 +212,7 @@ fn refresh_repositories_with_notice(
                     &status,
                     &list,
                     &feedback,
+                    &refresh_button,
                     Ok(scan.repositories),
                 );
             }
@@ -199,6 +223,7 @@ fn refresh_repositories_with_notice(
                     &status,
                     &list,
                     &feedback,
+                    &refresh_button,
                     Err(error),
                 );
             }
@@ -222,6 +247,7 @@ fn refresh_repositories_with_notice(
             feedback.set_visible(true);
             feedback.set_text(&format!("{current_feedback}\n{}", notices.join("\n")));
         }
+        refresh_button.set_sensitive(true);
     });
 }
 
@@ -231,6 +257,7 @@ fn render_repositories(
     status: &adw::StatusPage,
     list: &gtk::ListBox,
     feedback: &gtk::Label,
+    refresh_button: &gtk::Button,
     response: Result<Vec<system::CoprRepository>, String>,
 ) {
     clear_list_box(list);
@@ -472,6 +499,7 @@ fn render_repositories(
                 toggle.set_halign(gtk::Align::End);
                 toggle.add_css_class("flat");
                 toggle.connect_clicked({
+                    let refresh_button = refresh_button.clone();
                     let navigation = navigation.clone();
                     let parent = parent.clone();
                     let status = status.clone();
@@ -492,6 +520,7 @@ fn render_repositories(
                             status: &status,
                             list: &list,
                             feedback: &feedback,
+                            refresh_button: &refresh_button,
                         };
                         confirm_repository_toggle(&context, &repository, &action_button);
                     }
@@ -542,6 +571,7 @@ fn render_repositories(
                     remove.set_halign(gtk::Align::End);
                     remove.add_css_class("destructive-action");
                     remove.connect_clicked({
+                        let refresh_button = refresh_button.clone();
                         let navigation = navigation.clone();
                         let parent = parent.clone();
                         let status = status.clone();
@@ -562,6 +592,7 @@ fn render_repositories(
                                 status: &status,
                                 list: &list,
                                 feedback: &feedback,
+                                refresh_button: &refresh_button,
                             };
                             confirm_repository_removal(&context, &repository, &action_button);
                         }
@@ -715,6 +746,7 @@ fn confirm_repository_toggle(
         status,
         list,
         feedback,
+        refresh_button,
     } = *context;
     action_button.set_sensitive(false);
     let fedora_release = system::current_fedora_release();
@@ -763,6 +795,7 @@ fn confirm_repository_toggle(
     let list = list.clone();
     let feedback = feedback.clone();
     let action_button = action_button.clone();
+    let refresh_button = refresh_button.clone();
     gtk::glib::MainContext::default().spawn_local(async move {
         let result =
             gtk::gio::spawn_blocking(move || copr::fetch_project_monitor(&owner, &project)).await;
@@ -776,6 +809,7 @@ fn confirm_repository_toggle(
             status: &status,
             list: &list,
             feedback: &feedback,
+            refresh_button: &refresh_button,
         };
         show_repository_toggle_dialog(
             &dialog_context,
@@ -798,6 +832,7 @@ fn show_repository_toggle_dialog(
         status,
         list,
         feedback,
+        refresh_button,
     } = *context;
     let enabling = !repository.enabled;
     let action = if enabling { "Enable" } else { "Disable" };
@@ -812,7 +847,13 @@ fn show_repository_toggle_dialog(
         match compatibility.unwrap_or((None, copr::FedoraCompatibility::Unknown)) {
             (Some(release), copr::FedoraCompatibility::Compatible) => (
                 format!(
-                    "COPR reports build targets for Fedora {release}. Compatibility is informational; package availability can still vary."
+                    "COPR reports build targets for Fedora {release} on this architecture. Compatibility is informational; package availability can still vary."
+                ),
+                "Enable".to_string(),
+            ),
+            (Some(release), copr::FedoraCompatibility::PartiallyCompatible) => (
+                format!(
+                    "COPR reports Fedora {release} targets on this architecture for some packages, but not all. Some packages may be unavailable."
                 ),
                 "Enable".to_string(),
             ),
@@ -872,6 +913,7 @@ fn show_repository_toggle_dialog(
         let list = list.clone();
         let feedback = feedback.clone();
         let action_button = action_button.clone();
+        let refresh_button = refresh_button.clone();
         let action_past = action_past.to_string();
         let cancel_button = cancel_button.clone();
         let cancel = cancel.clone();
@@ -888,6 +930,7 @@ fn show_repository_toggle_dialog(
             let feedback = feedback.clone();
             let parent = parent.clone();
             let action_button = action_button.clone();
+            let refresh_button = refresh_button.clone();
             let action_past = action_past.clone();
             let dialog = dialog.clone();
             let operation_cancel = cancel.clone();
@@ -918,6 +961,7 @@ fn show_repository_toggle_dialog(
                             &status,
                             &list,
                             &feedback,
+                            &refresh_button,
                             notice,
                         );
                     }
@@ -947,6 +991,7 @@ fn confirm_repository_removal(
         status,
         list,
         feedback,
+        refresh_button,
     } = *context;
     action_button.set_sensitive(false);
     let cancel = system::new_cancel_handle();
@@ -990,6 +1035,7 @@ fn confirm_repository_removal(
         let list = list.clone();
         let feedback = feedback.clone();
         let action_button = action_button.clone();
+        let refresh_button = refresh_button.clone();
         let cancel_button = cancel_button.clone();
         let cancel = cancel.clone();
         move |dialog, _response| {
@@ -1005,6 +1051,7 @@ fn confirm_repository_removal(
             let feedback = feedback.clone();
             let parent = parent.clone();
             let action_button = action_button.clone();
+            let refresh_button = refresh_button.clone();
             let dialog = dialog.clone();
             let operation_cancel = cancel.clone();
             gtk::glib::MainContext::default().spawn_local(async move {
@@ -1030,6 +1077,7 @@ fn confirm_repository_removal(
                             &status,
                             &list,
                             &feedback,
+                            &refresh_button,
                             notice,
                         );
                     }

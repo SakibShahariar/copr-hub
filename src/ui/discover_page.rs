@@ -122,8 +122,7 @@ pub(super) fn build_discover_page(
         move |row| {
             let query = query.borrow();
             query.is_empty()
-                || row
-                    .widget_name()
+                || discover_row_search_text(&row.widget_name())
                     .to_ascii_lowercase()
                     .contains(query.as_str())
         }
@@ -684,6 +683,13 @@ fn result_sort_name(
     }
 }
 
+fn discover_row_search_text(widget_name: &str) -> &str {
+    widget_name
+        .split_once('|')
+        .map(|(_, visible)| visible)
+        .unwrap_or(widget_name)
+}
+
 fn create_project_row(
     navigation: &adw::NavigationView,
     project: &copr::CoprProject,
@@ -704,16 +710,15 @@ fn create_project_row(
     };
     let row = adw::ActionRow::builder()
         .title(gtk::glib::markup_escape_text(&project.name))
-        .subtitle(subtitle)
+        .subtitle(subtitle.clone())
         .subtitle_lines(2)
         .activatable(true)
         .build();
+    // The sort key before the separator is internal ordering metadata; the
+    // filter intentionally sees only the visible name, owner and subtitle.
     row.set_widget_name(&format!(
         "{}|{} {} {}",
-        sort_name,
-        project.name,
-        project.owner,
-        project.description.as_deref().unwrap_or("")
+        sort_name, project.name, project.owner, subtitle
     ));
     row.add_prefix(&app_icon_image(
         &[&project.name],
@@ -974,5 +979,14 @@ mod tests {
                 < result_sort_name(&alpha, "", 5, 1, &counts),
             "most downloaded"
         );
+    }
+
+    #[test]
+    fn discover_filter_ignores_internal_sort_key() {
+        assert_eq!(
+            discover_row_search_text("00-00000001|zen-browser @alice A browser"),
+            "zen-browser @alice A browser"
+        );
+        assert_eq!(discover_row_search_text("zen-browser"), "zen-browser");
     }
 }
