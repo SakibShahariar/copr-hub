@@ -24,10 +24,10 @@ Persistent repository-specific record of commit-level CI checks and red-cross in
 
 - Repository: `SakibShahariar/copr-hub`
 - Default branch: `main`
-- Checkpoint SHA: `c69bc346226d13f437c7fef154cd897257bf6449`
+- Checkpoint SHA: `b1d025679de5734f1b8d9cfe4b0c75af014aeba5`
 - Initialized: 2026-11-02
 - Baseline: latest branch tip queried through combined commit-status endpoint; empty status list recorded as **unavailable**, not green/red. Older history was not retroactively audited during setup.
-- Next session: review commits after `c69bc346226d13f437c7fef154cd897257bf6449`, including this ledger-only update.
+- Next session: review commits after `b1d025679de5734f1b8d9cfe4b0c75af014aeba5`, including this ledger-only update.
 
 ## Initial baseline
 
@@ -653,7 +653,7 @@ The following commits were reviewed individually against their CI runs.
 - a62ae7e2 failed Clippy on a needless borrow in Discover; 80fdce96 corrected the call, and the follow-up test/import commits completed the regression test.
 - 4adc2817 failed unit tests because the new test had not imported the helper; bdd800dc added the import, and 3d3ba852 corrected its rustfmt order.
 - 64130845 passed formatting, tests, compilation, and Clippy. c69bc346 also passed the full CI workflow after sanitizing repository-scan failures.
-- CodeQL for 3d3ba852 passed (#47659559794). CodeQL for 64130845 (#47659678256) and c69bc346 (#47659774132) was still running at ledger update time and remains pending.
+- CodeQL for 3d3ba852 (#47659559794), 64130845 (#47659678256), and c69bc346 (#47659774132) all passed.
 
 
 ## Stale-upstream monitoring follow-up after c69bc34 (2026-12-06)
@@ -664,10 +664,11 @@ The following commits were reviewed individually against their CI runs.
 | 716a490e | fix(monitoring): initialize upstream lookup status in test fixtures | red (#47660516180) |
 | fa1e9efe | style: format upstream lookup failure test setup | red (#47660628870) |
 | 1968025d | style: format upstream lookup failure test setup | green (#47660738050) |
+| b1d02567 | docs: record upstream monitoring reliability fix | green (#47660977087) |
 
 ### Red-run diagnosis and follow-up
 
 - 951b775b failed formatting on the new state assignment and two regression-test setup expressions.
 - 716a490e retained one remaining rustfmt difference in the failed-lookup test setup.
 - fa1e9efe corrected the final formatting difference and passed formatting, all unit tests, compilation, and Clippy.
-- CodeQL for 1968025d (#47660737904) was still running at ledger update time and remains pending.
+- CodeQL for 1968025d passed (#47660737904). CodeQL for the follow-up documentation commit b1d02567 also passed (#47660977089).

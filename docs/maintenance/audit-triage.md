@@ -32,7 +32,7 @@ Scope: the 99 audit issues in #50–#148. This file records the A–E category f
 | #72 | B | Refresh Project Details without losing scroll position; requires live UI verification. |
 | #73 | A | Owner chose a module split; repository actions, project monitor rendering, and Saved-list rendering are now submodules. Continue splitting the remaining page construction and settings/import/export code. |
 | #75 | C | Transaction preview/confirmation must be tested against real Fedora DNF behavior. |
-| #76 | C | Missing-cache recovery depends on actual DNF metadata and offline/online behavior. |
+| #76 | B | Shared package-operation flow detects missing cached metadata, offers explicit refresh-and-reconfirm, and restores controls on cancellation/failure; live Fedora/GNOME validation remains. |
 | #77 | B | DNF/pkexec stdout and stderr are retained only in bounded stderr diagnostics; user-facing errors receive actionable fallback text. Verify the messages and diagnostic visibility in live Fedora/GNOME. |
 | #82 | B | Clarify that DNF reports recorded install origin, not necessarily the current provider. |
 | #83 | B | Surface candidate version and repository in Installed rows; verify layout. |
