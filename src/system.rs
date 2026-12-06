@@ -1638,7 +1638,6 @@ mod bounded_command_output_tests {
     }
 }
 
-
 #[cfg(test)]
 mod repository_scan_diagnostics_tests {
     use super::*;
