@@ -659,7 +659,7 @@ fn render_repositories(
                 feedback,
                 "dialog-error-symbolic",
                 "Could not read repositories",
-                &error,
+                &crate::ui::user_error("Could not read repository configurations", &error),
             );
         }
     }
