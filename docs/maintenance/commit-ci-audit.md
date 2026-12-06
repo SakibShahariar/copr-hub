@@ -548,3 +548,13 @@ CI results below were queried per commit on 2026-12-06. Red entries were each fo
 | `476f71358591fa6887e28136c8673e937a26fa97` | refactor(ui): split project-details logic and saved comparison | green (#47612680154) |
 | `a95e02deb73d96859063e92d3c89ef6a9403b569` | style(activity): remove duplicate refresh-button clones | green (#47612729838) |
 | `0df9cf453bf4b9833e1874b342de4633035e4ee7` | fix(ui): escape markup in dynamic row titles and subtitles | green (#47620906840) |
+
+## Follow-up review after 0df9cf4
+
+| Commit SHA | Subject | CI result / workflow run |
+|---|---|---|
+| a838d90 | fix(ui): restore project-details scroll position after refresh | green (#47624536973) |
+| fef8055 | feat(monitoring): surface state-load failures on the Saved page | red (#47624794004) |
+| 209ad2f | fix(monitoring): keep state notice behind a notice-only accessor | green (#47624832769) |
+
+- The fef8055 run failed compilation because the new `load_state_with_notice` exposed the private `PersistedMonitoringState` type in a public return type. Fixed in 209ad2f by returning only the notice text from `state_load_notice()`; verified locally with formatting, 177 tests, and Clippy.
