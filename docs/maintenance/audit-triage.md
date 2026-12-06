@@ -30,7 +30,7 @@ Scope: the 99 audit issues in #50–#148. This file records the A–E category f
 | #70 | B | Separate search success from activity-recording failure feedback; verify Discover presentation. |
 | #71 | E | Decide which metadata fields local Discover filtering should include. |
 | #72 | B | Refresh Project Details without losing scroll position; requires live UI verification. |
-| #73 | A | Owner chose a module split; continue extracting focused UI submodules with source-level checks and CI. |
+| #73 | A | Owner chose a module split; repository actions, project monitor rendering, and Saved-list rendering are now submodules. Continue splitting the remaining page construction and settings/import/export code. |
 | #75 | C | Transaction preview/confirmation must be tested against real Fedora DNF behavior. |
 | #76 | C | Missing-cache recovery depends on actual DNF metadata and offline/online behavior. |
 | #77 | E | Decide how much raw DNF/pkexec output should be shown versus retained for diagnostics. |
@@ -59,7 +59,7 @@ Scope: the 99 audit issues in #50–#148. This file records the A–E category f
 | #116 | E | Caller already slices ISO timestamps to YYYY-MM-DD; specify any other required date formats. |
 | #117 | E | Decide whether the 365-day stale-release threshold should be configurable. |
 | #119 | B | Distinguish missing from corrupt monitoring state, preserve the file, and show a nonfatal warning. |
-| #120 | B | Separate alert delivery from persistence carefully and expose a persistent warning. |
+| #120 | B | Alert delivery now survives state-write failures; Saved-page/manual-check warnings and scheduled notifications are implemented. Validate disk-full/permission-denied recovery in Fedora. |
 | #121 | E | Decide whether removed-project baselines should be retained, and for how long. |
 | #122 | E | Choose stale-alert cooldown/hysteresis behavior. |
 | #123 | E | Decide whether stale cached release data may advance monitoring baselines or trigger alerts. |

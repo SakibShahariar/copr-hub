@@ -24,10 +24,10 @@ Persistent repository-specific record of commit-level CI checks and red-cross in
 
 - Repository: `SakibShahariar/copr-hub`
 - Default branch: `main`
-- Checkpoint SHA: `001900350150fcc37746701597566511f30cb074`
+- Checkpoint SHA: `e3425fbe9eb54344cc393e9cb75f339a6ecfc14b`
 - Initialized: 2026-11-02
 - Baseline: latest branch tip queried through combined commit-status endpoint; empty status list recorded as **unavailable**, not green/red. Older history was not retroactively audited during setup.
-- Next session: review commits after `6c62ba5682cbd557b89e1e7af8bd42b3f708d09d`, including the next substantive commit that updates this ledger.
+- Next session: review commits after `e3425fbe9eb54344cc393e9cb75f339a6ecfc14b`, including this ledger-only update.
 
 ## Initial baseline
 
@@ -558,3 +558,44 @@ CI results below were queried per commit on 2026-12-06. Red entries were each fo
 | 209ad2f | fix(monitoring): keep state notice behind a notice-only accessor | green (#47624832769) |
 
 - The fef8055 run failed compilation because the new `load_state_with_notice` exposed the private `PersistedMonitoringState` type in a public return type. Fixed in 209ad2f by returning only the notice text from `state_load_notice()`; verified locally with formatting, 177 tests, and Clippy.
+
+
+## Catch-up review after 209ad2f (2026-12-06)
+
+The 20 commits after the previous checkpoint through e3425fb were checked against their individual CI runs. Intermediate red runs are retained below; their causes and the subsequent corrective commits are recorded after the table.
+
+| Commit SHA | Subject | CI result / workflow run |
+|---|---|---|
+| 53541096 | ci: add CodeQL code scanning for Rust and Actions | green (#47626807887) |
+| 52a8af44 | fix(ci): use none build mode for CodeQL Rust analysis | green (#47627680228) |
+| 854a2f02 | fix(upstream): include host in release cache key and document version formats | green (#47633351304) |
+| 47ebc89c | refactor(builds): centralize COPR build-state classification | red (#47633482811) |
+| 25f8278d | style(builds): drop needless borrows in build-state checks | green (#47633545872) |
+| 5ea073f8 | feat(monitoring): add per-type notification preferences | red (#47634756753) |
+| e9bf31a6 | style(monitoring): use struct update syntax in notification preference test | green (#47634814958) |
+| bc035a97 | docs: add how-it-works workflow and activity history overview | green (#47636065135) |
+| d9f5e7f5 | refactor(ui): split repository details and actions into a submodule | green (#47647134182) |
+| 0d54f843 | fix: harden network, cache, backup, and command edge cases | red (#47652697751) |
+| f90e8318 | style: format audit fixes and surface backup recovery notices | red (#47652965391) |
+| 5020a4ad | style: apply rustfmt to audit fixes | red (#47653031752) |
+| 8b83c1a3 | fix: keep pinned icon requests independent of proxy settings | red (#47653093212) |
+| b2fc30c2 | fix: iterate repository directory entries correctly | red (#47653264618) |
+| 6652498f | fix(monitoring): surface state persistence failures | red (#47653339994) |
+| 52d31962 | refactor(ui): extract project monitor rendering module | red (#47653386865) |
+| 11467644 | fix: resolve clippy warnings from audit changes | red (#47653465136) |
+| db3004d6 | style: format project monitor module imports | red (#47653521543) |
+| fae3b739 | fix(backups): avoid blocking settings reads during backup jobs | red (#47653594047) |
+| b5fe07b3 | fix(ui): expose package operation helper to UI modules | green (#47653691455) |
+| cf73a3a4 | test: cover repository scan diagnostics and tighten icon candidates | red (#47653914338) |
+| 0f79322d | fix(monitoring): notify when scheduled state saves fail | red (#47653971271) |
+| b701bd80 | style: format repository scan regression tests | green (#47654080432) |
+| e3425fbe | refactor(saved): extract saved-project list rendering module | green (#47654204000) |
+
+### Red-run diagnosis and follow-up
+
+- 47ebc89c and 5ea073f8 failed Clippy; 25f8278d and e9bf31a6 respectively corrected the warnings and passed CI.
+- 0d54f843, f90e8318, and 5020a4ad failed formatting. The formatting follow-ups were incomplete until the later rustfmt correction commits.
+- 8b83c1a3 exposed a repository-scan iterator shadowing bug in unit tests. b2fc30c2 corrected the iterator names; the later Clippy run still caught unused mutability and dead helpers, removed in 11467644.
+- 52d31962 and 11467644 failed formatting around the extracted module imports; db3004d6 corrected the import ordering but exposed a visibility error for the re-exported package-operation helper. fae3b739 retained that error while adjusting backup locking; b5fe07b3 widened the helper's internal visibility and passed CI.
+- cf73a3a4 and 0f79322d failed only the formatting check due to an extra blank line before the new repository-diagnostic tests. b701bd80 corrected it and passed the full CI workflow.
+- e3425fbe passed the full CI workflow after extracting saved-project list rendering. CodeQL for e3425fbe was still running when this ledger was updated; run #47654203936 is pending and is not recorded as green.
