@@ -28,10 +28,7 @@ fn with_config_lock<T>(operation: impl FnOnce() -> T) -> T {
 }
 
 fn set_backup_config_notice(notice: Option<String>) {
-    if let Ok(mut current) = BACKUP_CONFIG_NOTICE
-        .get_or_init(|| Mutex::new(None))
-        .lock()
-    {
+    if let Ok(mut current) = BACKUP_CONFIG_NOTICE.get_or_init(|| Mutex::new(None)).lock() {
         *current = notice;
     }
 }
