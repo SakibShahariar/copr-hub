@@ -218,12 +218,12 @@ fn read_repository_file(path: &Path, unreadable_files: &mut Vec<PathBuf>) -> Opt
 
 pub fn scan_copr_repositories() -> Result<CoprRepositoryScan, String> {
     let directory = Path::new(REPOSITORY_DIRECTORY);
-    let entries = fs::read_dir(directory)
+    let directory_entries = fs::read_dir(directory)
         .map_err(|error| format!("Could not read {}: {error}", directory.display()))?;
     let mut repositories = Vec::new();
     let mut unreadable_files = Vec::new();
     let mut entries = Vec::new();
-    for entry in entries {
+    for entry in directory_entries {
         match entry {
             Ok(entry) => entries.push(entry),
             Err(error) => {
@@ -248,9 +248,9 @@ pub fn scan_copr_repositories() -> Result<CoprRepositoryScan, String> {
     let mut overrides = HashMap::new();
     let override_directory = Path::new("/etc/dnf/repos.override.d");
     match fs::read_dir(override_directory) {
-        Ok(entries) => {
+        Ok(directory_entries) => {
             let mut entries = Vec::new();
-            for entry in entries {
+            for entry in directory_entries {
                 match entry {
                     Ok(entry) => entries.push(entry),
                     Err(error) => {
