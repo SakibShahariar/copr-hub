@@ -574,10 +574,8 @@ fn populate_project_details(
                             );
                             let refresh_error =
                                 crate::ui::user_error("Live build-history refresh failed", &error);
-                            timeline_status.set_text(&format!(
-                                "{} · {refresh_error}",
-                                timeline_status.text()
-                            ));
+                            timeline_status
+                                .set_text(&format!("{} · {refresh_error}", timeline_status.text()));
                         } else {
                             timeline_status.set_text(&crate::ui::user_error(
                                 "Could not load build history",
