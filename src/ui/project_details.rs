@@ -243,9 +243,9 @@ fn populate_project_details(
                         "Could not update saved-project status",
                         &error,
                     )),
-                    Err(_) => save_feedback.set_text(
-                        "The background save operation failed unexpectedly.",
-                    ),
+                    Err(_) => {
+                        save_feedback.set_text("The background save operation failed unexpectedly.")
+                    }
                 }
             });
         }
@@ -579,11 +579,10 @@ fn populate_project_details(
                                 timeline_status.text()
                             ));
                         } else {
-                            timeline_status
-                                .set_text(&crate::ui::user_error(
-                                    "Could not load build history",
-                                    &error,
-                                ));
+                            timeline_status.set_text(&crate::ui::user_error(
+                                "Could not load build history",
+                                &error,
+                            ));
                         }
                     } else {
                         timeline_status.set_text(&crate::ui::user_error(

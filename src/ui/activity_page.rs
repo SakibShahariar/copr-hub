@@ -300,7 +300,7 @@ pub(super) fn build_activity_page(
                                                 "Activity export failed",
                                                 &error,
                                             ))
-                                        },
+                                        }
                                         Err(_) => feedback.set_text(
                                             "The background activity export failed unexpectedly.",
                                         ),
