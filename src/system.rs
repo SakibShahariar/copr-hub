@@ -1637,3 +1637,39 @@ mod bounded_command_output_tests {
         );
     }
 }
+
+
+#[cfg(test)]
+mod repository_scan_diagnostics_tests {
+    use super::*;
+
+    fn temporary_repo_path(suffix: &str) -> PathBuf {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!(
+            "copr-hub-repo-scan-{}-{nonce}-{suffix}.repo",
+            std::process::id()
+        ))
+    }
+
+    #[test]
+    fn unreadable_repository_file_is_recorded_without_aborting_the_scan() {
+        let path = temporary_repo_path("missing");
+        let mut unreadable_files = Vec::new();
+        assert!(read_repository_file(&path, &mut unreadable_files).is_none());
+        assert_eq!(unreadable_files, vec![path]);
+    }
+
+    #[test]
+    fn readable_repository_file_does_not_add_a_diagnostic() {
+        let path = temporary_repo_path("readable");
+        fs::write(&path, "[copr:owner:project]\nenabled=1\n").unwrap();
+        let mut unreadable_files = Vec::new();
+        let contents = read_repository_file(&path, &mut unreadable_files);
+        assert!(contents.is_some());
+        assert!(unreadable_files.is_empty());
+        let _ = fs::remove_file(path);
+    }
+}

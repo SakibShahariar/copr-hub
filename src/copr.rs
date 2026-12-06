@@ -756,11 +756,22 @@ fn is_public_ip(address: IpAddr) -> bool {
                 return is_public_ip(IpAddr::V4(mapped));
             }
             let s = ip.segments();
+            if s[..6].iter().all(|segment| *segment == 0) {
+                let embedded = std::net::Ipv4Addr::new(
+                    (s[6] >> 8) as u8,
+                    s[6] as u8,
+                    (s[7] >> 8) as u8,
+                    s[7] as u8,
+                );
+                return is_public_ip(IpAddr::V4(embedded));
+            }
             !(ip.is_unspecified()
                 || ip.is_loopback()
                 || ip.is_multicast()
                 || (s[0] & 0xfe00) == 0xfc00
                 || (s[0] & 0xffc0) == 0xfe80
+                || s[0] == 0x2002
+                || (s[0] == 0x2001 && s[1] <= 0x01ff)
                 || (s[0] == 0x2001 && s[1] == 0x0db8))
         }
     }
@@ -961,6 +972,9 @@ fn favicon_urls(html: &str, base: &reqwest::Url) -> Vec<String> {
             }
         }
         search_from = tag_end + 1;
+        if candidates.len() >= MAX_ICON_CANDIDATES * 8 {
+            break;
+        }
     }
     candidates.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| right.1.cmp(&left.1)));
     candidates
@@ -1692,6 +1706,9 @@ mod audit_regression_tests {
             "fe80::1",
             "2001:db8::1",
             "::ffff:127.0.0.1",
+            "::192.168.1.1",
+            "2002:0a00:0001::1",
+            "2001:0000::1",
         ] {
             assert!(
                 !is_public_ip(address.parse::<IpAddr>().unwrap()),
