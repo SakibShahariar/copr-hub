@@ -11,8 +11,8 @@ pub(super) fn load_build_history(
     if let Some(snapshot) = snapshot_state.get() {
         if let Some(builds) = snapshot.build_history.clone() {
             render_build_history(
-                &timeline,
-                &timeline_status,
+                timeline,
+                timeline_status,
                 &history_project_data,
                 &builds,
                 snapshot.history_fetched_at_unix,
