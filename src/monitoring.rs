@@ -865,11 +865,13 @@ mod tests {
                 project: project("alice", "first"),
                 monitor: monitor.clone(),
                 release: None,
+                upstream_lookup_failed: false,
             },
             MonitoringObservation {
                 project: project("bob", "second"),
                 monitor,
                 release: None,
+                upstream_lookup_failed: false,
             },
         ];
         let mut writes = 0;
@@ -934,6 +936,7 @@ mod tests {
                 }),
             },
             release: None,
+            upstream_lookup_failed: false,
         };
 
         let result = record_observations_with_state(
