@@ -39,7 +39,6 @@ Scope: the 99 audit issues in #50–#148. This file records the A–E category f
 | #84 | B | Distinguish exact 100-item results from truncated output and show the limit in dependency details. |
 | #85 | C | Process timeout and cancellation behavior needs Fedora/DNF integration validation and a deliberate timeout policy. |
 | #87 | C | Safe cancellation needs process lifecycle handling and interactive validation. |
-
 | #91 | B | COPR pagination exists, but a useful Load more flow needs UI state and interaction testing. |
 | #92 | E | Decide whether one bounded retry is worth an additional request during outages. |
 | #94 | E | thread::sleep is consistent with the current blocking HTTP client; decide whether async migration is desired. |

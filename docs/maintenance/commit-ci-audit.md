@@ -23,7 +23,7 @@ Persistent repository-specific record of commit-level CI checks and red-cross in
 ## Checkpoint
 
 - Repository: `SakibShahariar/copr-hub`
-- Default branch: `master`
+- Default branch: `main`
 - Checkpoint SHA: `001900350150fcc37746701597566511f30cb074`
 - Initialized: 2026-11-02
 - Baseline: latest branch tip queried through combined commit-status endpoint; empty status list recorded as **unavailable**, not green/red. Older history was not retroactively audited during setup.

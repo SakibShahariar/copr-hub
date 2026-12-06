@@ -347,7 +347,11 @@ pub(super) fn build_saved_page(
     });
 
     let backup_toggle = gtk::Switch::new();
-    backup_toggle.set_active(backups::load_config().enabled);
+    let (backup_config, backup_notice) = backups::load_config_with_notice();
+    backup_toggle.set_active(backup_config.enabled);
+    if let Some(notice) = backup_notice {
+        feedback.set_text(&notice);
+    }
     backup_toggle.set_valign(gtk::Align::Center);
     backup_toggle.set_tooltip_text(Some(
         "Backups are stored in your Copr Hub data directory. No background system service is installed.",
