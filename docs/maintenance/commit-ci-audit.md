@@ -724,6 +724,6 @@ The following commits were reviewed individually against their CI runs.
 
 ### Refactor result
 
-- `src/ui/project_details.rs`: 945 → 251 lines. Project header/actions, package/build/timeline sections, history loading, and monitor/upstream refresh orchestration now live in focused submodules.
+- `src/ui/project_details.rs`: 945 → 250 lines. Project header/actions, package/build/timeline sections, history loading, and monitor/upstream refresh orchestration now live in focused submodules.
 - `src/ui/saved_page.rs`: 771 → 468 lines. Settings and backup import/export were split into dedicated modules in the preceding extraction.
 - Issue #73 was updated to reflect the completed module split.
