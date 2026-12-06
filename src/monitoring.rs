@@ -116,6 +116,8 @@ struct ProjectState {
     #[serde(default)]
     upstream_version: Option<String>,
     #[serde(default)]
+    upstream_comparison_unavailable: bool,
+    #[serde(default)]
     stale: bool,
     #[serde(default)]
     stale_alerted: bool,
@@ -323,6 +325,7 @@ fn current_state(monitor: &copr::ProjectMonitor, threshold_days: u32) -> Project
             .and_then(|build| build.state.clone())
             .map(|state| state.to_ascii_lowercase()),
         upstream_version: None,
+        upstream_comparison_unavailable: false,
         stale,
         stale_alerted: false,
         stale_after_days: threshold_days,
@@ -422,12 +425,15 @@ fn update_observation(
     project: &copr::CoprProject,
     monitor: &copr::ProjectMonitor,
     release: Option<&upstream::UpstreamRelease>,
+    upstream_lookup_failed: bool,
     config: &MonitoringConfig,
 ) -> (Vec<String>, Option<String>) {
     migrate_project_key(state, project);
     let key = project_key(project);
     let previous = state.projects.get(&key).cloned();
     let mut current = current_state(monitor, config.freshness_threshold_days);
+    current.upstream_comparison_unavailable = upstream_lookup_failed
+        || release.is_some_and(|release| release.stale_cache);
     if let Some(release) = release.filter(|release| !release.stale_cache) {
         current.upstream_version = Some(release.version.clone());
     } else if let Some(previous) = previous.as_ref() {
@@ -435,6 +441,21 @@ fn update_observation(
     }
 
     let mut changes = Vec::new();
+    let previous_comparison_unavailable = previous
+        .as_ref()
+        .is_some_and(|previous| previous.upstream_comparison_unavailable);
+    if previous_comparison_unavailable != current.upstream_comparison_unavailable {
+        changes.push(if current.upstream_comparison_unavailable {
+            "upstream release comparison unavailable; retaining the last known release".to_string()
+        } else {
+            "upstream release comparison restored".to_string()
+        });
+    } else if previous.is_none() && current.upstream_comparison_unavailable {
+        changes.push(
+            "upstream release comparison unavailable; no fresh release metadata was available"
+                .to_string(),
+        );
+    }
     if let Some(previous) = previous.as_ref() {
         if previous.target_states != current.target_states {
             let failed_before = previous
@@ -498,6 +519,7 @@ pub struct MonitoringObservation {
     pub project: copr::CoprProject,
     pub monitor: copr::ProjectMonitor,
     pub release: Option<upstream::UpstreamRelease>,
+    pub upstream_lookup_failed: bool,
 }
 
 fn record_observations_with_state<F>(
@@ -521,6 +543,7 @@ where
             &observation.project,
             &observation.monitor,
             observation.release.as_ref(),
+            observation.upstream_lookup_failed,
             config,
         );
         results.push((
@@ -658,9 +681,9 @@ mod tests {
         let mut state = PersistedMonitoringState::default();
 
         let (first_alerts, first_activity) =
-            update_observation(&mut state, &first, &monitor, None, &config);
+            update_observation(&mut state, &first, &monitor, None, false, &config);
         let (second_alerts, second_activity) =
-            update_observation(&mut state, &second, &monitor, None, &config);
+            update_observation(&mut state, &second, &monitor, None, false, &config);
 
         assert!(first_alerts.is_empty());
         assert!(second_alerts.is_empty());
@@ -669,6 +692,108 @@ mod tests {
         assert_eq!(state.projects.len(), 2);
         assert!(state.projects.contains_key(&project_key(&first)));
         assert!(state.projects.contains_key(&project_key(&second)));
+    }
+
+    #[test]
+    fn stale_upstream_cache_preserves_last_good_version_and_marks_comparison_unavailable() {
+        let project = copr::CoprProject {
+            owner: "alice".into(),
+            name: "demo".into(),
+            description: None,
+            homepage: Some("https://github.com/alice/demo".into()),
+        };
+        let monitor = copr::ProjectMonitor {
+            packages: Vec::new(),
+            latest_build: None,
+        };
+        let mut persisted = PersistedMonitoringState::default();
+        persisted
+            .projects
+            .insert(project_key(&project), state());
+        let stale_release = upstream::UpstreamRelease {
+            version: "2.0.0".into(),
+            name: "2.0.0".into(),
+            published_at: None,
+            url: None,
+            stale_cache: true,
+            prerelease: false,
+        };
+
+        let (alerts, activity) = update_observation(
+            &mut persisted,
+            &project,
+            &monitor,
+            Some(&stale_release),
+            false,
+            &MonitoringConfig::default(),
+        );
+        let current = persisted.projects.get(&project_key(&project)).unwrap();
+        assert_eq!(current.upstream_version.as_deref(), Some("1.0.0"));
+        assert!(current.upstream_comparison_unavailable);
+        assert!(!alerts
+            .iter()
+            .any(|alert| alert.contains("New upstream release")));
+        assert!(activity
+            .as_deref()
+            .is_some_and(|summary| summary.contains("comparison unavailable")));
+
+        let fresh_release = upstream::UpstreamRelease {
+            stale_cache: false,
+            ..stale_release
+        };
+        let (alerts, activity) = update_observation(
+            &mut persisted,
+            &project,
+            &monitor,
+            Some(&fresh_release),
+            false,
+            &MonitoringConfig::default(),
+        );
+        let current = persisted.projects.get(&project_key(&project)).unwrap();
+        assert_eq!(current.upstream_version.as_deref(), Some("2.0.0"));
+        assert!(!current.upstream_comparison_unavailable);
+        assert!(alerts
+            .iter()
+            .any(|alert| alert.contains("New upstream release")));
+        assert!(activity
+            .as_deref()
+            .is_some_and(|summary| summary.contains("comparison restored")));
+    }
+
+    #[test]
+    fn failed_upstream_lookup_marks_comparison_unavailable_without_erasing_baseline() {
+        let project = copr::CoprProject {
+            owner: "alice".into(),
+            name: "demo".into(),
+            description: None,
+            homepage: Some("https://github.com/alice/demo".into()),
+        };
+        let monitor = copr::ProjectMonitor {
+            packages: Vec::new(),
+            latest_build: None,
+        };
+        let mut persisted = PersistedMonitoringState::default();
+        persisted
+            .projects
+            .insert(project_key(&project), state());
+
+        let (alerts, activity) = update_observation(
+            &mut persisted,
+            &project,
+            &monitor,
+            None,
+            true,
+            &MonitoringConfig::default(),
+        );
+        let current = persisted.projects.get(&project_key(&project)).unwrap();
+        assert_eq!(current.upstream_version.as_deref(), Some("1.0.0"));
+        assert!(current.upstream_comparison_unavailable);
+        assert!(!alerts
+            .iter()
+            .any(|alert| alert.contains("New upstream release")));
+        assert!(activity
+            .as_deref()
+            .is_some_and(|summary| summary.contains("comparison unavailable")));
     }
 
     #[test]
@@ -703,6 +828,7 @@ mod tests {
                 latest_build: None,
             },
             release: None,
+            upstream_lookup_failed: false,
         };
         let mut writes = 0;
         let result = record_observations_with_state(
@@ -847,6 +973,7 @@ mod tests {
             )]),
             latest_build_state: Some("succeeded".to_string()),
             upstream_version: Some("1.0.0".to_string()),
+            upstream_comparison_unavailable: false,
             stale: false,
             stale_alerted: false,
             stale_after_days: DEFAULT_FRESHNESS_THRESHOLD_DAYS,

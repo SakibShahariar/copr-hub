@@ -362,11 +362,21 @@ fn check_saved_projects() -> Vec<(String, String, String)> {
                                 continue;
                             }
                         };
-                        let release = project.homepage.as_deref().and_then(|homepage| {
-                            upstream::latest_release_for_monitoring_batch(homepage)
-                                .ok()
-                                .flatten()
-                        });
+                        let (release, upstream_lookup_failed) =
+                            if let Some(homepage) = project.homepage.as_deref() {
+                                match upstream::latest_release_for_monitoring_batch(homepage) {
+                                    Ok(release) => (release, false),
+                                    Err(error) => {
+                                        eprintln!(
+                                            "Could not refresh upstream release metadata for @{} / {}: {error}",
+                                            project.owner, project.name
+                                        );
+                                        (None, true)
+                                    }
+                                }
+                            } else {
+                                (None, false)
+                            };
                         let cached_release = release
                             .as_ref()
                             .filter(|release| !release.stale_cache)
@@ -382,6 +392,7 @@ fn check_saved_projects() -> Vec<(String, String, String)> {
                                 project: project.clone(),
                                 monitor,
                                 release,
+                                upstream_lookup_failed,
                             });
                         }
                     }
