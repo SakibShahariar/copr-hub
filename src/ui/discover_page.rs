@@ -798,17 +798,28 @@ fn render_projects(
             indexed.sort_by_key(|(index, project)| {
                 result_sort_name(project, query, sort_order, *index, counts)
             });
-            feedback.set_text(&if sort_order == 5 {
-                format!(
-                    "Ranked {} project(s) by reported downloads. Select one for details.",
-                    indexed.len()
-                )
+            if sort_order == 5 {
+                let unavailable = indexed
+                    .iter()
+                    .filter(|(_, project)| !counts.contains_key(&download_key(project)))
+                    .count();
+                if unavailable > 0 {
+                    feedback.set_text(&format!(
+                        "Ranked {} project(s) by reported downloads. Counts were unavailable for {unavailable} project(s), shown last.",
+                        indexed.len()
+                    ));
+                } else {
+                    feedback.set_text(&format!(
+                        "Ranked {} project(s) by reported downloads. Select one for details.",
+                        indexed.len()
+                    ));
+                }
             } else {
-                format!(
+                feedback.set_text(&format!(
                     "Found {} project(s). Select one for details.",
                     indexed.len()
-                )
-            });
+                ));
+            }
             for (index, project) in &indexed {
                 let sort_name = result_sort_name(project, query, sort_order, *index, counts);
                 list.append(&create_project_row(navigation, project, sort_name, counts));
