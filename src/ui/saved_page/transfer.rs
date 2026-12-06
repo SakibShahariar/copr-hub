@@ -75,7 +75,7 @@ fn confirm_export_overwrite(
 pub(super) fn connect_import_button(
     import: &gtk::Button,
     refresh: &gtk::Button,
-    refresh_generation: &Rc<Cell<u64>>,
+    refresh_generation: &Rc<RefCell<u64>>,
     navigation: &adw::NavigationView,
     status: &adw::StatusPage,
     parent: &adw::ApplicationWindow,
