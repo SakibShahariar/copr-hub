@@ -13,7 +13,7 @@ use std::rc::Rc;
 type ProjectSearchResponse = Result<Vec<copr::CoprProject>, String>;
 
 /// Log internal diagnostics without exposing paths, command output, or parser details in the UI.
-pub(crate) fn user_error(context: &str, error: impl std::fmt::Display) -> String {
+pub(crate) fn user_error(context: &str, error: &impl std::fmt::Display) -> String {
     eprintln!("Copr Hub: {context}: {error}");
     format!("{context}. Try again. If this continues, launch Copr Hub from a terminal to view diagnostic details.")
 }
@@ -625,7 +625,7 @@ mod url_tests {
     #[test]
     fn user_facing_errors_hide_internal_diagnostics() {
         let detail = "/home/example/.config/copr-hub/settings.json: permission denied";
-        let message = user_error("Could not load settings", detail);
+        let message = user_error("Could not load settings", &detail);
 
         assert!(message.contains("Could not load settings"));
         assert!(message.contains("launch Copr Hub from a terminal"));

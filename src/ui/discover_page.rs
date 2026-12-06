@@ -266,7 +266,7 @@ pub(super) fn build_discover_page(
                 };
                 let summary = match &response {
                     Ok(projects) => format!("{} result(s)", projects.len()),
-                    Err(error) => crate::ui::user_error("Search failed", error),
+                    Err(error) => crate::ui::user_error("Search failed", &error),
                 };
                 let activity_result = super::record_activity(
                     "Project search".to_string(),
