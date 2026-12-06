@@ -78,7 +78,7 @@ fn notification_row(
                         revert_toggle.set_active(!enabled);
                         applying.set(false);
                         feedback
-                            .set_text(&format!("Could not save notification preference: {error}"));
+                            .set_text(&crate::ui::user_error("Could not save notification preference", &error));
                     }
                     Err(_) => {
                         applying.set(true);
@@ -118,7 +118,7 @@ fn run_export(
             Ok(Ok(favorites::ExportOutcome::AlreadyExists)) => {
                 confirm_export_overwrite(&parent, path, &button, &feedback)
             }
-            Ok(Err(error)) => feedback.set_text(&error),
+            Ok(Err(error)) => feedback.set_text(&crate::ui::user_error("Saved-project export failed", &error)),
             Err(_) => feedback.set_text("The background export task failed unexpectedly."),
         }
     });
@@ -339,7 +339,7 @@ pub(super) fn build_saved_page(
                         .await;
                         match result {
                             Ok(Ok(())) => feedback.set_text(&format!("Project freshness threshold set to {days} days. New health observations will use this threshold.")),
-                            Ok(Err(error)) => feedback.set_text(&format!("Could not save freshness threshold: {error}")),
+                            Ok(Err(error)) => feedback.set_text(&crate::ui::user_error("Could not save project freshness threshold", &error)),
                             Err(_) => feedback.set_text("The background settings save failed unexpectedly."),
                         }
                     });
@@ -395,7 +395,7 @@ pub(super) fn build_saved_page(
                     }
                     Ok(Err(error)) => {
                         backup_applying.set(true); toggle.set_active(!enabled); backup_applying.set(false);
-                        feedback.set_text(&format!("Could not update backup schedule: {error}"));
+                        feedback.set_text(&crate::ui::user_error("Could not update backup schedule", &error));
                     }
                     Err(_) => {
                         backup_applying.set(true); toggle.set_active(!enabled); backup_applying.set(false);
@@ -420,7 +420,7 @@ pub(super) fn build_saved_page(
                 Ok(()) => monitoring_note.set_text("Monitoring disabled. No background checks will run."),
                 Err(error) => {
                     toggle.set_active(!config.enabled);
-                    monitoring_note.set_text(&format!("Could not save monitoring settings: {error}"));
+                    monitoring_note.set_text(&crate::ui::user_error("Could not save monitoring settings", &error));
                 }
             }
         }
@@ -666,7 +666,7 @@ pub(super) fn build_saved_page(
                                                             ));
                                                         }
                                                         Ok(Err(error)) => feedback.set_text(&format!(
-                                                            "Import failed: {error}"
+                                                            "Import failed. Check the application log for details."
                                                         )),
                                                         Err(_) => feedback.set_text(
                                                             "The background import task failed unexpectedly.",
@@ -679,7 +679,7 @@ pub(super) fn build_saved_page(
                                     confirmation.present(Some(&parent));
                                 }
                                         Ok(Err(error)) => {
-                                            feedback.set_text(&format!("Import preview failed: {error}"));
+                                            feedback.set_text(&crate::ui::user_error("Saved-project import preview failed", &error));
                                             import_button.set_sensitive(true);
                                         }
                                         Err(_) => {

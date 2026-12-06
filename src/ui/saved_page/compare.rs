@@ -266,7 +266,7 @@ fn show_project_comparison(parent: &adw::ApplicationWindow, projects: Vec<copr::
                 }
                 Ok((Err(error), _)) => {
                     for cell in &cells {
-                        cell.set_text(&format!("Unavailable: {error}"));
+                        cell.set_text(&crate::ui::user_error("Project comparison data is unavailable", &error));
                         cell.remove_css_class("dim-label");
                     }
                 }
