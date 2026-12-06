@@ -20,6 +20,16 @@ Copr Hub uses `pkexec` for privileged operations rather than running as root. CO
 
 See the [features and limitations guide](docs/FEATURES.md) for detailed functionality, security considerations, and offline behavior.
 
+## How it works
+
+1. **Search** on the Discover page by project, package, or owner name. Sort by relevance, newest first, or most downloaded; filter the loaded results locally and use **Load more** to fetch additional pages.
+2. **Inspect** a project to see its packages and build-target matrix, reported downloads, Fedora compatibility for your architecture (including partial support), and an upstream-release comparison that states its reason when comparison is unavailable.
+3. **Verify compatibility** before installing: per-package build targets show which Fedora releases and architectures COPR actually built.
+4. **Enable** by copying the equivalent DNF command, or manage repositories and packages from the Repositories and Installed pages. Privileged DNF changes go through `pkexec` with a confirmation step.
+5. **Monitor** saved projects from the Saved page: run health checks on demand, compare projects, and optionally let Copr Hub check every six hours while it is open and notify you about failed builds, newer upstream releases, stale projects, or scheduled backups (each notification type can be turned off individually).
+
+The Activity page keeps a local log of searches, saved projects, health-check changes, and repository/package operations. You can filter it by text, category, and time range, export the filtered history as JSON, import an earlier export, or clear it from the header-bar actions menu.
+
 ## Install on Fedora
 
 ### Build from source
