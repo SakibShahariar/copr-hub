@@ -695,6 +695,203 @@ pub fn fetch_project_download_count(owner: &str, project: &str) -> Result<u64, S
     Ok(parse_download_count(&html))
 }
 
+const MAX_ICON_BYTES: u64 = 512 * 1024;
+
+fn usable_icon_url(raw: &str) -> bool {
+    let Ok(url) = reqwest::Url::parse(raw) else {
+        return false;
+    };
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    if !matches!(url.scheme(), "http" | "https")
+        || host == "shields.io"
+        || host.ends_with(".shields.io")
+        || host == "copr.fedorainfracloud.org"
+    {
+        return false;
+    }
+    let path = url.path().to_ascii_lowercase();
+    [".png", ".jpg", ".jpeg", ".webp", ".svg", ".gif", ".ico"]
+        .iter()
+        .any(|extension| path.ends_with(extension))
+}
+
+fn image_urls_from_text(text: &str) -> Vec<String> {
+    let mut urls = Vec::new();
+    let mut search_from = 0;
+    while let Some(start) = text[search_from..].find("![") {
+        let start = search_from + start;
+        let Some(url_start) = text[start..].find("](").map(|index| start + index + 2) else {
+            break;
+        };
+        let Some(end) = text[url_start..].find(')').map(|index| url_start + index) else {
+            break;
+        };
+        let raw = text[url_start..end]
+            .trim()
+            .trim_matches(['<', '>'])
+            .split_whitespace()
+            .next()
+            .unwrap_or_default();
+        if usable_icon_url(raw) && !urls.iter().any(|existing| existing == raw) {
+            urls.push(raw.to_string());
+        }
+        search_from = end + 1;
+    }
+
+    let lower = text.to_ascii_lowercase();
+    let mut search_from = 0;
+    while let Some(start) = lower[search_from..].find("<img") {
+        let start = search_from + start;
+        let Some(tag_end) = text[start..].find('>').map(|index| start + index) else {
+            break;
+        };
+        let tag = &text[start..tag_end];
+        if let Some(src) = tag.to_ascii_lowercase().find("src=") {
+            let rest = &tag[src + 4..];
+            let rest = rest.trim_start_matches(['=', ' ', '\t']);
+            if let Some(quote) = rest.chars().next().filter(|q| *q == '"' || *q == '\'') {
+                if let Some(end) = rest[1..].find(quote) {
+                    let raw = &rest[1..1 + end];
+                    if usable_icon_url(raw) && !urls.iter().any(|existing| existing == raw) {
+                        urls.push(raw.to_string());
+                    }
+                }
+            }
+        }
+        search_from = tag_end + 1;
+    }
+    urls
+}
+
+fn favicon_urls(html: &str, base: &reqwest::Url) -> Vec<String> {
+    let lower = html.to_ascii_lowercase();
+    let mut candidates: Vec<(u32, String)> = Vec::new();
+    let mut search_from = 0;
+    while let Some(start) = lower[search_from..].find("<link") {
+        let start = search_from + start;
+        let Some(tag_end) = html[start..].find('>').map(|index| start + index) else {
+            break;
+        };
+        let tag = &html[start..tag_end];
+        let tag_lower = tag.to_ascii_lowercase();
+        if tag_lower.contains("icon") {
+            if let Some(href_index) = tag_lower.find("href=") {
+                let rest = tag[href_index + 5..].trim_start_matches(['=', ' ', '\t']);
+                if let Some(quote) = rest.chars().next().filter(|q| *q == '"' || *q == '\'') {
+                    if let Some(end) = rest[1..].find(quote) {
+                        let raw = &rest[1..1 + end];
+                        if let Ok(url) = base.join(raw) {
+                            let size = tag_lower
+                                .find("sizes=")
+                                .and_then(|index| {
+                                    tag[index + 6..]
+                                        .trim_start_matches(['=', '"', '\''])
+                                        .split('x')
+                                        .next()
+                                })
+                                .and_then(|value| {
+                                    value.trim_matches(['"', '\'']).parse::<u32>().ok()
+                                })
+                                .unwrap_or(0);
+                            let url = url.to_string();
+                            if !candidates.iter().any(|(_, existing)| existing == &url) {
+                                candidates.push((size, url));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        search_from = tag_end + 1;
+    }
+    candidates.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| right.1.cmp(&left.1)));
+    candidates.into_iter().map(|(_, url)| url).collect()
+}
+
+fn download_icon_bytes(url: &str) -> Result<Vec<u8>, String> {
+    let parsed = reqwest::Url::parse(url)
+        .map_err(|error| format!("Could not prepare the project icon URL: {error}"))?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err("Project icon URL is not HTTP or HTTPS.".to_string());
+    }
+    let response = client()?
+        .get(parsed)
+        .send()
+        .map_err(|error| format!("Could not download the project icon: {error}"))?
+        .error_for_status()
+        .map_err(|error| format!("Could not download the project icon: {error}"))?;
+    if response
+        .content_length()
+        .is_some_and(|length| length > MAX_ICON_BYTES)
+    {
+        return Err("Project icon is too large.".to_string());
+    }
+    let bytes = response
+        .bytes()
+        .map_err(|error| format!("Could not read the project icon: {error}"))?;
+    if bytes.is_empty() || bytes.len() as u64 > MAX_ICON_BYTES {
+        return Err("Project icon is empty or too large.".to_string());
+    }
+    Ok(bytes.to_vec())
+}
+
+/// Best-effort project icon image bytes from a logo embedded in the COPR
+/// description, or from the homepage favicon. GitHub/GitLab hostnames are
+/// skipped for favicons because their generic host icons are not app icons.
+pub fn fetch_project_icon_image(
+    description: Option<&str>,
+    homepage: Option<&str>,
+) -> Result<Vec<u8>, String> {
+    if let Some(description) = description {
+        for url in image_urls_from_text(description) {
+            if let Ok(bytes) = download_icon_bytes(&url) {
+                return Ok(bytes);
+            }
+        }
+    }
+
+    let Some(homepage) = homepage else {
+        return Err("No project icon image was found.".to_string());
+    };
+    let Ok(base) = reqwest::Url::parse(homepage.trim()) else {
+        return Err("No project icon image was found.".to_string());
+    };
+    let host = base.host_str().unwrap_or_default().to_ascii_lowercase();
+    if host == "github.com"
+        || host.ends_with(".github.com")
+        || host == "gitlab.com"
+        || host.ends_with(".gitlab.com")
+    {
+        return Err("No project icon image was found.".to_string());
+    }
+    if let Ok(html) = client()?
+        .get(base.clone())
+        .send()
+        .map_err(|error| format!("Could not open the project homepage: {error}"))
+        .and_then(|response| {
+            response
+                .text()
+                .map_err(|error| format!("Could not read the project homepage: {error}"))
+        })
+    {
+        for url in favicon_urls(&html, &base) {
+            if let Ok(bytes) = download_icon_bytes(&url) {
+                return Ok(bytes);
+            }
+        }
+    }
+    for fallback in ["/favicon.ico", "/apple-touch-icon.png"] {
+        if let Ok(url) = base.join(fallback) {
+            if let Ok(bytes) = download_icon_bytes(url.as_str()) {
+                return Ok(bytes);
+            }
+        }
+    }
+    Err("No project icon image was found.".to_string())
+}
+
 pub fn fetch_project_monitor(owner: &str, project: &str) -> Result<ProjectMonitor, String> {
     let mut monitor = fetch_project_monitor_data(owner, project)?;
     monitor.latest_build = fetch_latest_build(owner, project).ok().flatten();
@@ -1194,6 +1391,29 @@ mod tests {
         let html = "<small>(0 downloads)</small><small>(12656 downloads)</small><small>(15097 downloads)</small>";
         assert_eq!(super::parse_download_count(html), 27753);
         assert_eq!(super::parse_download_count("<p>no stats</p>"), 0);
+    }
+
+    #[test]
+    fn project_icon_urls_skip_badges_and_prefer_logo_images() {
+        let text = "![Version](https://img.shields.io/badge/version-blue) \
+            ![logo](https://example.com/logo.png) \
+            <img src=\"https://copr.fedorainfracloud.org/status.png\">";
+        assert_eq!(
+            super::image_urls_from_text(text),
+            vec!["https://example.com/logo.png".to_string()]
+        );
+    }
+
+    #[test]
+    fn favicon_urls_prefer_larger_sizes() {
+        let base = reqwest::Url::parse("https://example.com/app/").unwrap();
+        let html = "<link rel=\"icon\" sizes=\"16x16\" href=\"/favicon-16.png\">\
+            <link rel=\"icon\" sizes=\"192x192\" href=\"icon.png\">";
+        let urls = super::favicon_urls(html, &base);
+        assert_eq!(
+            urls.first().map(String::as_str),
+            Some("https://example.com/app/icon.png")
+        );
     }
 
     #[test]

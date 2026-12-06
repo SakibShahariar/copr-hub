@@ -715,7 +715,11 @@ fn create_project_row(
         project.owner,
         project.description.as_deref().unwrap_or("")
     ));
-    row.add_prefix(&gtk::Image::from_icon_name("package-x-generic-symbolic"));
+    row.add_prefix(&app_icon_image(
+        &[&project.name],
+        "package-x-generic-symbolic",
+        32,
+    ));
     if let Some(count) = counts.get(&download_key(project)) {
         let badge = gtk::Label::new(Some(&format!("{count} downloads")));
         badge.add_css_class("dim-label");

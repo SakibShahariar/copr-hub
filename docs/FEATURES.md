@@ -85,7 +85,7 @@ Copr Hub checks reported Fedora build compatibility before enabling a standard C
 
 ### Network and local data
 
-Copr Hub requests public project/build metadata from COPR and, when a project homepage identifies a supported GitHub or GitLab repository, release metadata from those services. It does not upload saved projects, activity history, snapshots, or local monitoring state, and it has no telemetry feature.
+Copr Hub requests public project/build metadata from COPR and, when a project homepage identifies a supported GitHub or GitLab repository, release metadata from those services. Opening project details may also fetch a logo image embedded in the COPR description or a homepage favicon (GitHub/GitLab host icons are skipped) to display the actual app icon when one is not available from the local icon theme. It does not upload saved projects, activity history, snapshots, or local monitoring state, and it has no telemetry feature.
 
 Local history and saved-project exports are ordinary files chosen or stored by the user. Treat them as potentially revealing which projects you follow; review the contents and destination before sharing an export. Local application data is stored in your XDG directories, and application data files are written with owner-only permissions.
 

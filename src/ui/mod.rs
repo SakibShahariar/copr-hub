@@ -446,6 +446,60 @@ fn add_page(
     page.set_icon_name(Some(icon_name));
 }
 
+pub(super) fn icon_name_candidates(name: &str) -> Vec<String> {
+    let mut candidates = Vec::new();
+    let mut push = |candidate: &str| {
+        if !candidate.is_empty() && !candidates.iter().any(|existing| existing == candidate) {
+            candidates.push(candidate.to_string());
+        }
+    };
+    push(name);
+    let lower = name.to_ascii_lowercase();
+    push(&lower);
+    for suffix in ["-bin", "-git", "-nightly", "-stable", "-beta", "-alpha"] {
+        if let Some(base) = lower.strip_suffix(suffix) {
+            push(base);
+        }
+    }
+    let mut kebab = String::new();
+    for character in name.chars() {
+        if character.is_ascii_uppercase() {
+            if !kebab.is_empty()
+                && kebab.chars().last().is_some_and(|previous| {
+                    previous.is_ascii_lowercase() || previous.is_ascii_digit()
+                })
+            {
+                kebab.push('-');
+            }
+            kebab.push(character.to_ascii_lowercase());
+        } else if character == '_' {
+            kebab.push('-');
+        } else {
+            kebab.push(character);
+        }
+    }
+    push(&kebab);
+    candidates
+}
+
+pub(super) fn find_local_icon(names: &[&str]) -> Option<String> {
+    let display = gtk::gdk::Display::default()?;
+    let theme = gtk::IconTheme::for_display(&display);
+    names
+        .iter()
+        .flat_map(|name| icon_name_candidates(name))
+        .find(|candidate| theme.has_icon(candidate))
+}
+
+pub(super) fn app_icon_image(names: &[&str], fallback: &str, pixel_size: i32) -> gtk::Image {
+    let image = match find_local_icon(names) {
+        Some(icon_name) => gtk::Image::from_icon_name(&icon_name),
+        None => gtk::Image::from_icon_name(fallback),
+    };
+    image.set_pixel_size(pixel_size);
+    image
+}
+
 pub(super) async fn record_activity(
     action: String,
     target: String,

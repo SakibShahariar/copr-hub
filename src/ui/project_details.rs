@@ -88,10 +88,37 @@ fn populate_project_details(
 
     let heading = gtk::Box::new(gtk::Orientation::Horizontal, 16);
     heading.set_hexpand(true);
-    let project_icon = gtk::Image::from_icon_name("package-x-generic-symbolic");
-    project_icon.set_pixel_size(48);
+    let project_icon = app_icon_image(&[&project.name], "package-x-generic-symbolic", 48);
     project_icon.set_valign(gtk::Align::Start);
     heading.append(&project_icon);
+    if find_local_icon(&[&project.name]).is_none() {
+        let icon_description = project.description.clone();
+        let icon_homepage = project.homepage.clone();
+        let project_icon = project_icon.clone();
+        gtk::glib::MainContext::default().spawn_local(async move {
+            let result = gtk::gio::spawn_blocking(move || {
+                copr::fetch_project_icon_image(
+                    icon_description.as_deref(),
+                    icon_homepage.as_deref(),
+                )
+            })
+            .await;
+            if let Ok(Ok(bytes)) = result {
+                let stream =
+                    gtk::gio::MemoryInputStream::from_bytes(&gtk::glib::Bytes::from(&bytes));
+                if let Ok(pixbuf) = gtk::gdk_pixbuf::Pixbuf::from_stream_at_scale(
+                    &stream,
+                    96,
+                    96,
+                    true,
+                    None::<&gtk::gio::Cancellable>,
+                ) {
+                    let texture = gtk::gdk::Texture::for_pixbuf(&pixbuf);
+                    project_icon.set_paintable(Some(&texture));
+                }
+            }
+        });
+    }
 
     let heading_text = gtk::Box::new(gtk::Orientation::Vertical, 6);
     heading_text.set_hexpand(true);
@@ -1178,7 +1205,11 @@ fn render_project_monitor(
                     })
                     .subtitle_lines(2)
                     .build();
-                row.add_prefix(&gtk::Image::from_icon_name("package-x-generic-symbolic"));
+                row.add_prefix(&app_icon_image(
+                    &[&package.name],
+                    "package-x-generic-symbolic",
+                    32,
+                ));
                 let has_newer_upstream = targets.iter().any(|(_, build)| {
                     build.pkg_version.as_deref().and_then(|version| {
                         upstream_release

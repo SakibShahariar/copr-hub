@@ -568,7 +568,11 @@ fn render_installed_package_rows(
                 ""
             }
         ));
-        row.add_prefix(&gtk::Image::from_icon_name("package-x-generic-symbolic"));
+        row.add_prefix(&app_icon_image(
+            &[&package.name],
+            "package-x-generic-symbolic",
+            32,
+        ));
         if updates.contains_key(&package.name) {
             let update_badge = gtk::Label::new(Some("Update available"));
             update_badge.add_css_class("warning");
