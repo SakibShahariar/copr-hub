@@ -110,5 +110,4 @@ pub(super) fn load_build_history(
             }
         });
     }
-
 }

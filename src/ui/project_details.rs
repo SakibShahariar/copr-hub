@@ -1,8 +1,8 @@
 use super::*;
 
 mod header;
-mod logic;
 mod loading;
+mod logic;
 mod monitor;
 mod sections;
 
