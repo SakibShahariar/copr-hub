@@ -16,7 +16,7 @@ pub(super) struct MonitorRefreshContext {
     initial_monitor: Option<copr::ProjectMonitor>,
     refresh: gtk::Button,
     refresh_in_flight: Rc<Cell<bool>>,
-    monitor_state: Rc<RefCell<Option<Result<copr::ProjectMonitor, String>>>>>,
+    monitor_state: Rc<RefCell<Option<Result<copr::ProjectMonitor, String>>>>,
     release_state: Rc<RefCell<Option<upstream::UpstreamRelease>>>,
 }
 
