@@ -616,7 +616,7 @@ fn clear_list_box(list: &gtk::ListBox) {
 #[cfg(test)]
 mod url_tests {
     use super::{
-        manual_monitor_summary,
+        manual_monitor_summary, user_error,
         project_details::{is_web_url, package_matches_filter, update_intelligence_summary},
         scheduled_backup_failure_summary,
     };
