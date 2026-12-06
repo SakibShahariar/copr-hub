@@ -24,10 +24,10 @@ Persistent repository-specific record of commit-level CI checks and red-cross in
 
 - Repository: `SakibShahariar/copr-hub`
 - Default branch: `main`
-- Checkpoint SHA: `9c285f75678244d3ab49787d4e3fb3a911f3a5b3`
+- Checkpoint SHA: `7a5516f5ced6af646fd64e0131badb290c0e5551`
 - Initialized: 2026-11-02
 - Baseline: latest branch tip queried through combined commit-status endpoint; empty status list recorded as **unavailable**, not green/red. Older history was not retroactively audited during setup.
-- Next session: review commits after `9c285f75678244d3ab49787d4e3fb3a911f3a5b3`, including this ledger-only update.
+- Next session: review commits after `7a5516f5ced6af646fd64e0131badb290c0e5551`, including this ledger-only update.
 
 ## Initial baseline
 
@@ -693,3 +693,37 @@ The following commits were reviewed individually against their CI runs.
 - 9e27d99b then failed unit-test compilation because the extracted context used `Cell<u64>` while the existing refresh generation is `RefCell<u64>`. fba0fff2 corrected the type.
 - fba0fff2 passed formatting and unit tests but failed Clippy for too many function arguments and one needless borrow. 9c285f75 grouped the import dependencies into `ImportPageContext` and removed the redundant borrow; the full CI workflow passed.
 - CodeQL for 406b7cf8, 3b151eb1, 5074bcf9, and 0cb51d29 passed (#47661475593, #47661606655, #47661711959, #47661813521). CodeQL for 9e27d99b (#47661891941), fba0fff2 (#47662034893), and 9c285f75 (#47662181857) was still running at ledger update time and remains pending.
+
+
+## Project Details module extraction after 9c285f75 (2026-12-07)
+
+| Commit SHA | Subject | CI result / workflow run |
+|---|---|---|
+| 20cd948f | refactor(project-details): extract project header and actions | red (#47683474309) |
+| 266d0465 | style(project-details): normalize extracted header formatting | green (#47683510373) |
+| 28638ca7 | refactor(project-details): extract package and build sections | red (#47683578453) |
+| 2b836dbd | style(project-details): normalize extracted section formatting | green (#47683641232) |
+| bf308e02 | refactor(project-details): move build history loading into module | red (#47683774554) |
+| 0354d2df | style(project-details): format history loader module | red (#47683800553) |
+| 5ee9df52 | style(project-details): fix module order and loader spacing | red (#47683887931) |
+| f17e5be4 | fix(project-details): avoid redundant history widget borrows | green (#47684034660) |
+| 6c9c1a9e | refactor(project-details): isolate monitor and upstream refresh flows | red (#47684117752) |
+| 4276b67c | fix(project-details): wire refresh contexts to their owned state | red (#47684180328) |
+| c4d3268a | fix(project-details): use refresh context project snapshot | red (#47684216389) |
+| ecd1a977 | fix(project-details): correct monitor refresh context type | red (#47684353741) |
+| db5bb7d4 | style(project-details): remove trailing page-builder blank line | red (#47684460585) |
+| 7a5516f5 | fix(project-details): expose refresh context fields to page builder | green (#47684576659) |
+
+### Red-run diagnosis and follow-up
+
+- 20cd948f and 28638ca7 failed rustfmt because extracted modules retained whitespace-only blank lines; 266d0465 and 2b836dbd normalized the header and section files.
+- bf308e02 and 0354d2df failed rustfmt on the loading module's trailing whitespace and module declaration order; 5ee9df52 corrected those. 5ee9df52 then failed Clippy for two needless borrows in the cached-history rendering path; f17e5be4 removed them and passed full CI.
+- 6c9c1a9e failed parsing because the extracted refresh function retained an extra closing delimiter. 4276b67c corrected the delimiter but still had an extra generic closing angle bracket in the context type; c4d3268a corrected the snapshot reference but the type typo remained. ecd1a977 corrected the type, after which rustfmt identified one trailing blank line in the page builder; db5bb7d4 removed it.
+- db5bb7d4 passed formatting but unit-test compilation exposed private context fields being constructed by the parent page module. 7a5516f5 made the context fields visible to the parent module; formatting, unit tests, compilation, and Clippy all passed.
+- CodeQL passed for commits 20cd948f through db5bb7d4 (#47683474276, #47683510442, #47683578391, #47683641219, #47683774516, #47683800505, #47683888005, #47684034588, #47684117819, #47684180273, #47684216297, #47684353732, #47684460628). CodeQL for 7a5516f5 (#47684576623) was still running at ledger update time and remains pending.
+
+### Refactor result
+
+- `src/ui/project_details.rs`: 945 → 251 lines. Project header/actions, package/build/timeline sections, history loading, and monitor/upstream refresh orchestration now live in focused submodules.
+- `src/ui/saved_page.rs`: 771 → 468 lines. Settings and backup import/export were split into dedicated modules in the preceding extraction.
+- Issue #73 was updated to reflect the completed module split.
