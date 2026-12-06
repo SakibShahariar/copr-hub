@@ -562,7 +562,7 @@ CI results below were queried per commit on 2026-12-06. Red entries were each fo
 
 ## Catch-up review after 209ad2f (2026-12-06)
 
-The 20 commits after the previous checkpoint through e3425fb were checked against their individual CI runs. Intermediate red runs are retained below; their causes and the subsequent corrective commits are recorded after the table.
+The 23 commits after the previous checkpoint through e3425fb were checked against their individual CI runs. Intermediate red runs are retained below; their causes and the subsequent corrective commits are recorded after the table.
 
 | Commit SHA | Subject | CI result / workflow run |
 |---|---|---|
