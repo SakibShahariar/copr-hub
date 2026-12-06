@@ -1,6 +1,6 @@
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
 
@@ -930,6 +930,39 @@ pub fn fetch_project_monitor(owner: &str, project: &str) -> Result<ProjectMonito
     Ok(monitor)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BuildStateKind {
+    Succeeded,
+    Failed,
+    InProgress,
+    Other,
+}
+
+/// Central mapping of COPR build-state strings to UI/monitoring categories.
+/// Unrecognized states classify as `Other` and are logged once per distinct
+/// value per process, so new upstream aliases become visible instead of
+/// silently landing in "other/unknown" forever.
+pub fn classify_build_state(state: &str) -> BuildStateKind {
+    let normalized = state.trim().to_ascii_lowercase();
+    match normalized.as_str() {
+        "succeeded" | "success" | "complete" | "completed" => BuildStateKind::Succeeded,
+        "failed" | "error" => BuildStateKind::Failed,
+        "pending" | "waiting" | "starting" | "running" | "building" => BuildStateKind::InProgress,
+        _ => {
+            static LOGGED_UNKNOWN: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+            if let Ok(mut logged) = LOGGED_UNKNOWN
+                .get_or_init(|| Mutex::new(HashSet::new()))
+                .lock()
+            {
+                if logged.insert(normalized.clone()) {
+                    eprintln!("Unrecognized COPR build state: {normalized}");
+                }
+            }
+            BuildStateKind::Other
+        }
+    }
+}
+
 /// Summarize reported build states for each Fedora chroot in stable target order.
 pub fn build_target_health_summary(packages: &[MonitoredPackage]) -> String {
     use std::collections::BTreeMap;
@@ -939,17 +972,11 @@ pub fn build_target_health_summary(packages: &[MonitoredPackage]) -> String {
     for package in packages {
         for (target, build) in &package.chroots {
             let counts = targets.entry(target.clone()).or_default();
-            match build
-                .state
-                .as_deref()
-                .unwrap_or("unknown")
-                .to_ascii_lowercase()
-                .as_str()
-            {
-                "succeeded" | "success" => counts[0] += 1,
-                "failed" | "error" => counts[1] += 1,
-                "pending" | "waiting" | "starting" | "running" | "building" => counts[2] += 1,
-                _ => counts[3] += 1,
+            match classify_build_state(build.state.as_deref().unwrap_or("unknown")) {
+                BuildStateKind::Succeeded => counts[0] += 1,
+                BuildStateKind::Failed => counts[1] += 1,
+                BuildStateKind::InProgress => counts[2] += 1,
+                BuildStateKind::Other => counts[3] += 1,
             }
         }
     }
@@ -1154,6 +1181,37 @@ mod tests {
         assert_eq!(
             build_target_health_summary(&[]),
             "No per-target build states were reported"
+        );
+    }
+
+    #[test]
+    fn classify_build_state_covers_known_aliases() {
+        use super::{classify_build_state, BuildStateKind};
+        for state in ["succeeded", "success", "complete", "completed"] {
+            assert_eq!(
+                classify_build_state(state),
+                BuildStateKind::Succeeded,
+                "{state}"
+            );
+        }
+        for state in ["failed", "error"] {
+            assert_eq!(
+                classify_build_state(state),
+                BuildStateKind::Failed,
+                "{state}"
+            );
+        }
+        for state in ["pending", "waiting", "starting", "running", "building"] {
+            assert_eq!(
+                classify_build_state(state),
+                BuildStateKind::InProgress,
+                "{state}"
+            );
+        }
+        assert_eq!(classify_build_state("unknown"), BuildStateKind::Other);
+        assert_eq!(
+            classify_build_state("some-future-state"),
+            BuildStateKind::Other
         );
     }
 

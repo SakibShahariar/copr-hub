@@ -246,7 +246,7 @@ fn save_state(state: &PersistedMonitoringState) -> Result<(), String> {
 }
 
 fn is_failed(value: &str) -> bool {
-    matches!(value.to_ascii_lowercase().as_str(), "failed" | "error")
+    copr::classify_build_state(value) == copr::BuildStateKind::Failed
 }
 
 fn current_state(monitor: &copr::ProjectMonitor, threshold_days: u32) -> ProjectState {

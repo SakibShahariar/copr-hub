@@ -971,12 +971,9 @@ fn render_build_history(
             .subtitle_lines(2)
             .build();
         row.add_prefix(&gtk::Image::from_icon_name(
-            if matches!(
-                state.to_ascii_lowercase().as_str(),
-                "succeeded" | "success" | "complete" | "completed"
-            ) {
+            if copr::classify_build_state(&state) == copr::BuildStateKind::Succeeded {
                 "emblem-ok-symbolic"
-            } else if matches!(state.to_ascii_lowercase().as_str(), "failed" | "error") {
+            } else if copr::classify_build_state(&state) == copr::BuildStateKind::Failed {
                 "dialog-error-symbolic"
             } else {
                 "content-loading-symbolic"
@@ -1140,26 +1137,12 @@ fn render_project_monitor(
                     }) == Some(std::cmp::Ordering::Greater)
                 });
                 let has_failed_target = targets.iter().any(|(_, build)| {
-                    matches!(
-                        build
-                            .state
-                            .as_deref()
-                            .unwrap_or("unknown")
-                            .to_ascii_lowercase()
-                            .as_str(),
-                        "failed" | "error"
-                    )
+                    copr::classify_build_state(build.state.as_deref().unwrap_or("unknown"))
+                        == copr::BuildStateKind::Failed
                 });
                 let has_active_target = targets.iter().any(|(_, build)| {
-                    matches!(
-                        build
-                            .state
-                            .as_deref()
-                            .unwrap_or("unknown")
-                            .to_ascii_lowercase()
-                            .as_str(),
-                        "pending" | "waiting" | "starting" | "running" | "building"
-                    )
+                    copr::classify_build_state(build.state.as_deref().unwrap_or("unknown"))
+                        == copr::BuildStateKind::InProgress
                 });
                 let mut searchable_metadata = format!("{} {}", package.name, summary);
                 for (_, build) in &targets {
@@ -1290,12 +1273,11 @@ fn render_build_target_matrix(matrix: &gtk::Grid, packages: &[copr::MonitoredPac
             let (label, class) = match package.chroots.get(target) {
                 Some(build) => {
                     let state = build.state.as_deref().unwrap_or("unknown");
-                    let normalized = state.to_ascii_lowercase();
-                    let class = match normalized.as_str() {
-                        "succeeded" | "success" | "complete" | "completed" => "success",
-                        "failed" | "error" => "error",
-                        "pending" | "waiting" | "starting" | "running" | "building" => "warning",
-                        _ => "dim-label",
+                    let class = match copr::classify_build_state(state) {
+                        copr::BuildStateKind::Succeeded => "success",
+                        copr::BuildStateKind::Failed => "error",
+                        copr::BuildStateKind::InProgress => "warning",
+                        copr::BuildStateKind::Other => "dim-label",
                     };
                     let version = build.pkg_version.as_deref().unwrap_or("");
                     let label = if version.is_empty() {

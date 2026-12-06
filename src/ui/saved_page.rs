@@ -774,11 +774,9 @@ fn render_saved_projects(
                                         .iter()
                                         .flat_map(|package| package.chroots.values())
                                         .filter(|build| {
-                                            matches!(
-                                                build.state.as_deref().unwrap_or("unknown")
-                                                    .to_ascii_lowercase().as_str(),
-                                                "failed" | "error"
-                                            )
+                                            copr::classify_build_state(
+                                                build.state.as_deref().unwrap_or("unknown"),
+                                            ) == copr::BuildStateKind::Failed
                                         })
                                         .count();
                                     let summary = format!(

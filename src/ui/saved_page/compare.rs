@@ -234,19 +234,13 @@ fn show_project_comparison(parent: &adw::ApplicationWindow, projects: Vec<copr::
                         .iter()
                         .flat_map(|package| package.chroots.values())
                     {
-                        match build
-                            .state
-                            .as_deref()
-                            .unwrap_or("unknown")
-                            .to_ascii_lowercase()
-                            .as_str()
-                        {
-                            "succeeded" | "success" | "complete" | "completed" => succeeded += 1,
-                            "failed" | "error" => failed += 1,
-                            "pending" | "running" | "starting" | "building" | "waiting" => {
-                                active += 1
-                            }
-                            _ => unknown += 1,
+                        match copr::classify_build_state(
+                            build.state.as_deref().unwrap_or("unknown"),
+                        ) {
+                            copr::BuildStateKind::Succeeded => succeeded += 1,
+                            copr::BuildStateKind::Failed => failed += 1,
+                            copr::BuildStateKind::InProgress => active += 1,
+                            copr::BuildStateKind::Other => unknown += 1,
                         }
                     }
                     let now = gtk::glib::DateTime::now_local()
