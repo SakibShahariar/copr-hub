@@ -72,6 +72,25 @@ fn config_path() -> PathBuf {
         .join("backup-schedule.json")
 }
 
+fn preserved_config_backup(path: &std::path::Path) -> Option<PathBuf> {
+    let parent = path.parent()?;
+    let file_name = path.file_name()?.to_string_lossy();
+    let prefix = format!("{file_name}.corrupt-");
+    let mut backups: Vec<PathBuf> = fs::read_dir(parent)
+        .ok()?
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|candidate| {
+            candidate
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with(&prefix))
+        })
+        .collect();
+    backups.sort();
+    backups.pop()
+}
+
 fn backup_dir() -> PathBuf {
     gtk::glib::user_data_dir().join("copr-hub").join("backups")
 }
@@ -103,7 +122,13 @@ fn load_config_unlocked() -> (BackupScheduleConfig, Option<String>) {
     let metadata = match fs::metadata(&path) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return (BackupScheduleConfig::default(), None)
+            let notice = preserved_config_backup(&path).map(|backup| {
+                format!(
+                    "A previous damaged backup settings file was preserved at {}. Copr Hub is using default backup settings until you save new ones.",
+                    backup.display()
+                )
+            });
+            return (BackupScheduleConfig::default(), notice);
         }
         Err(error) => {
             return (
@@ -319,5 +344,31 @@ mod tests {
         assert!(parsed.notify_backup_results);
         assert_eq!(BACKUP_INTERVAL_SECS, 86_400);
         assert_eq!(RETAIN_BACKUPS, 7);
+    }
+}
+
+
+#[cfg(test)]
+mod backup_config_notice_tests {
+    use super::*;
+
+    #[test]
+    fn preserved_corrupt_config_remains_discoverable_after_restart() {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let directory = std::env::temp_dir().join(format!(
+            "copr-hub-backup-config-{nonce}-{}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&directory).unwrap();
+        let config = directory.join("backup-schedule.json");
+        let preserved = directory.join("backup-schedule.json.corrupt-test");
+        fs::write(&preserved, "{ broken").unwrap();
+
+        assert_eq!(preserved_config_backup(&config), Some(preserved.clone()));
+
+        let _ = fs::remove_dir_all(directory);
     }
 }
