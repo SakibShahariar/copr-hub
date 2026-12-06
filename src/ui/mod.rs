@@ -170,6 +170,12 @@ fn launch_monitoring_check(app: &adw::Application) {
                     notification.set_body(Some(&body));
                     app.send_notification(Some(&id), &notification);
                 }
+                if let Some(notice) = monitoring::state_save_notice() {
+                    let notification =
+                        gtk::gio::Notification::new("Monitoring data could not be saved");
+                    notification.set_body(Some(&notice));
+                    app.send_notification(Some("copr-hub-monitoring-state-save"), &notification);
+                }
             }
             Err(_) => {
                 // Monitoring is best-effort; a failed background worker must not
