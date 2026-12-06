@@ -574,12 +574,7 @@ fn is_prerelease_tag(tag: &str) -> bool {
 /// Compare a numeric upstream tag with a package version only when the repository
 /// slug matches the package name. Prereleases and unsupported RPM/version schemes
 /// deliberately return None rather than being reported as stable update signals.
-pub fn compare_package_version(
-    homepage: &str,
-    release_version: &str,
-    package_name: &str,
-    package_version: &str,
-) -> Option<std::cmp::Ordering> {
+pub fn package_name_matches_repository(homepage: &str, package_name: &str) -> Option<bool> {
     let (_, repository, _) = repository_parts(homepage)?;
     let normalize_name = |name: &str| {
         name.chars()
@@ -588,16 +583,28 @@ pub fn compare_package_version(
             .collect::<String>()
     };
     let normalized_repository = normalize_name(&repository);
-    let package_matches = normalized_repository == normalize_name(package_name)
-        || package_name
-            .strip_prefix("python3-")
-            .or_else(|| package_name.strip_prefix("python-"))
-            .or_else(|| package_name.strip_prefix("perl-"))
-            .or_else(|| package_name.strip_prefix("golang-"))
-            .or_else(|| package_name.strip_prefix("rust-"))
-            .or_else(|| package_name.strip_prefix("lib"))
-            .is_some_and(|upstream_name| normalize_name(upstream_name) == normalized_repository);
-    if !package_matches {
+    Some(
+        normalized_repository == normalize_name(package_name)
+            || package_name
+                .strip_prefix("python3-")
+                .or_else(|| package_name.strip_prefix("python-"))
+                .or_else(|| package_name.strip_prefix("perl-"))
+                .or_else(|| package_name.strip_prefix("golang-"))
+                .or_else(|| package_name.strip_prefix("rust-"))
+                .or_else(|| package_name.strip_prefix("lib"))
+                .is_some_and(|upstream_name| {
+                    normalize_name(upstream_name) == normalized_repository
+                }),
+    )
+}
+
+pub fn compare_package_version(
+    homepage: &str,
+    release_version: &str,
+    package_name: &str,
+    package_version: &str,
+) -> Option<std::cmp::Ordering> {
+    if !package_name_matches_repository(homepage, package_name)? {
         return None;
     }
 

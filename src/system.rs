@@ -39,7 +39,14 @@ fn system_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
 
 /// Run a system command with a bounded lifetime while draining both output
 /// streams concurrently so a verbose child cannot block on a full pipe.
+fn concise_system_error(message: &str, error: impl std::fmt::Display) -> String {
+    eprintln!("{message}: {error}");
+    message.to_string()
+}
+
 pub type CancelHandle = Arc<AtomicBool>;
+
+pub const METADATA_REFRESH_HINT: &str = "Refresh DNF metadata and retry";
 
 pub fn new_cancel_handle() -> CancelHandle {
     Arc::new(AtomicBool::new(false))
@@ -407,8 +414,9 @@ pub struct PackageDependencyImpact {
 /// expected by the Fedora DNF5 package, and is a safe repair candidate.
 fn dnf5_state_metadata() -> Result<(Vec<(PathBuf, fs::Metadata)>, fs::Metadata), String> {
     let directory = Path::new(DNF5_SYSTEM_STATE_DIRECTORY);
-    let directory_metadata = fs::symlink_metadata(directory)
-        .map_err(|error| format!("Could not inspect the DNF5 state directory: {error}"))?;
+    let directory_metadata = fs::symlink_metadata(directory).map_err(|error| {
+        concise_system_error("Could not inspect the DNF5 state directory", error)
+    })?;
     let mut files = Vec::new();
 
     for name in DNF5_SYSTEM_STATE_FILES {
@@ -487,8 +495,10 @@ pub fn repair_dnf5_system_state_permissions() -> Result<(), String> {
     for (path, _) in &files {
         command.arg(path);
     }
-    let output = output_with_timeout(&mut command, PRIVILEGED_COMMAND_TIMEOUT)
-        .map_err(|error| format!("Could not complete the privileged permission repair: {error}"))?;
+    let output =
+        output_with_timeout(&mut command, PRIVILEGED_COMMAND_TIMEOUT).map_err(|error| {
+            concise_system_error("Could not complete the privileged permission repair", error)
+        })?;
 
     if !output.status.success() {
         return Err(format!(
@@ -526,15 +536,16 @@ pub fn list_installed_copr_packages() -> Result<Vec<InstalledCoprPackage>, Strin
         ]),
         QUERY_COMMAND_TIMEOUT,
     )
-    .map_err(|error| format!("Could not complete the DNF installed-package query: {error}"))?;
+    .map_err(|error| {
+        concise_system_error("Could not complete the DNF installed-package query", error)
+    })?;
 
     if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        return Err(if stderr.is_empty() {
-            "DNF could not query installed packages. Check that DNF5 is installed.".to_string()
-        } else {
-            format!("DNF could not query installed packages: {stderr}")
-        });
+        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+        return Err(format!(
+            "DNF could not query installed packages. {}",
+            command_failure_details(&stderr, "", "Check that DNF5 is installed and try again.")
+        ));
     }
 
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -555,16 +566,18 @@ pub fn list_package_updates() -> Result<Vec<AvailablePackageUpdate>, String> {
         ]),
         QUERY_COMMAND_TIMEOUT,
     )
-    .map_err(|error| format!("Could not complete the DNF update query: {error}"))?;
+    .map_err(|error| concise_system_error("Could not complete the DNF update query", error))?;
 
     if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        return Err(if stderr.is_empty() {
-            "DNF could not check available package updates. Check enabled repositories and connectivity."
-                .to_string()
-        } else {
-            format!("DNF could not check available package updates: {stderr}")
-        });
+        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+        return Err(format!(
+            "DNF could not check available package updates. {}",
+            command_failure_details(
+                &stderr,
+                "",
+                "Check enabled repositories and connectivity, then try again."
+            )
+        ));
     }
 
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -621,40 +634,46 @@ pub fn inspect_package_dependency_impact(
 
 fn run_rpm_query(arguments: &[&str]) -> Result<String, String> {
     let output = output_with_timeout(system_command("rpm").args(arguments), QUERY_COMMAND_TIMEOUT)
-        .map_err(|error| format!("Could not complete the RPM dependency query: {error}"))?;
+        .map_err(|error| {
+            concise_system_error("Could not complete the RPM dependency query", error)
+        })?;
     if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        return Err(if stderr.is_empty() {
-            "RPM could not inspect the installed package database.".to_string()
-        } else {
-            format!("RPM dependency query failed: {stderr}")
-        });
+        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+        return Err(format!(
+            "RPM dependency query failed. {}",
+            command_failure_details(
+                &stderr,
+                "",
+                "Check that the RPM database is available, then try again."
+            )
+        ));
     }
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 fn run_rpm_query_allow_empty(arguments: &[&str]) -> Result<String, String> {
     let output = output_with_timeout(system_command("rpm").args(arguments), QUERY_COMMAND_TIMEOUT)
-        .map_err(|error| format!("Could not complete the RPM reverse-dependency query: {error}"))?;
+        .map_err(|error| {
+            concise_system_error("Could not complete the RPM reverse-dependency query", error)
+        })?;
     if output.status.success() {
         return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
     }
 
-    let details = format!(
-        "{} {}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    )
-    .to_ascii_lowercase();
-    if details.contains("no package requires") || details.contains("no package provides") {
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    let combined = format!("{stdout} {stderr}").to_ascii_lowercase();
+    if combined.contains("no package requires") || combined.contains("no package provides") {
         return Ok(String::new());
     }
-    let details = details.trim();
-    Err(if details.is_empty() {
-        "RPM could not inspect reverse dependencies.".to_string()
-    } else {
-        format!("RPM reverse-dependency query failed: {details}")
-    })
+    Err(format!(
+        "RPM reverse-dependency query failed. {}",
+        command_failure_details(
+            &stderr,
+            &stdout,
+            "Check that the RPM database is available, then try again."
+        )
+    ))
 }
 
 fn bounded_lines(output: &str) -> (Vec<String>, usize) {
@@ -775,7 +794,9 @@ fn query_installed_package_origins() -> InstalledOrigins {
         ]),
         QUERY_COMMAND_TIMEOUT,
     )
-    .map_err(|error| format!("Could not complete the DNF installed-origin query: {error}"))?;
+    .map_err(|error| {
+        concise_system_error("Could not complete the DNF installed-origin query", error)
+    })?;
     if !output.status.success() {
         return Err(format!(
             "DNF could not inspect installed package origins: {}",
@@ -862,7 +883,9 @@ pub fn remove_copr_repository_with_cancel(
         PRIVILEGED_COMMAND_TIMEOUT,
         cancel,
     )
-    .map_err(|error| format!("Could not complete the privileged DNF removal: {error}"))?;
+    .map_err(|error| {
+        concise_system_error("Could not complete the privileged DNF removal", error)
+    })?;
 
     if output.status.success() {
         return Ok(());
@@ -894,7 +917,12 @@ pub fn set_copr_repository_enabled_with_cancel(
         PRIVILEGED_COMMAND_TIMEOUT,
         cancel,
     )
-    .map_err(|error| format!("Could not complete the privileged DNF repository change: {error}"))?;
+    .map_err(|error| {
+        concise_system_error(
+            "Could not complete the privileged DNF repository change",
+            error,
+        )
+    })?;
 
     if output.status.success() {
         return Ok(());
@@ -911,6 +939,26 @@ pub fn set_copr_repository_enabled_with_cancel(
 #[cfg(test)]
 pub fn set_package_installed(package_name: &str, install: bool) -> Result<(), String> {
     set_package_installed_with_cancel(package_name, install, &NO_CANCEL)
+}
+
+pub fn refresh_dnf_metadata_with_cancel(cancel: &AtomicBool) -> Result<(), String> {
+    let output = output_with_timeout_cancellable(
+        system_command("pkexec").args([DNF_EXECUTABLE, "makecache"]),
+        PRIVILEGED_COMMAND_TIMEOUT,
+        cancel,
+    )
+    .map_err(|error| concise_system_error("Could not complete the DNF metadata refresh", error))?;
+    if output.status.success() {
+        return Ok(());
+    }
+    Err(format!(
+        "DNF could not refresh metadata. {}",
+        command_failure_details(
+            &String::from_utf8_lossy(&output.stderr),
+            &String::from_utf8_lossy(&output.stdout),
+            "Check network connectivity and repository configuration, then try again.",
+        )
+    ))
 }
 
 pub fn set_package_installed_with_cancel(
@@ -936,17 +984,32 @@ pub fn set_package_installed_with_cancel(
         PRIVILEGED_COMMAND_TIMEOUT,
         cancel,
     )
-    .map_err(|error| format!("Could not complete the privileged DNF package operation: {error}"))?;
+    .map_err(|error| {
+        concise_system_error(
+            "Could not complete the privileged DNF package operation",
+            error,
+        )
+    })?;
 
     if output.status.success() {
         return Ok(());
     }
 
-    let details = command_failure_details(
-        &String::from_utf8_lossy(&output.stderr),
-        &String::from_utf8_lossy(&output.stdout),
-        "Authentication may have been cancelled, or DNF could not complete the transaction.",
-    );
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    let combined = format!("{stdout} {stderr}").to_ascii_lowercase();
+    let fallback = if !install
+        && (combined.contains("cacheonly")
+            || combined.contains("metadata")
+            || combined.contains("no match for argument")
+            || combined.contains("failed to synchronize cache")
+            || combined.contains("unable to resolve"))
+    {
+        "The local DNF cache does not have enough metadata to remove this package. Refresh DNF metadata and retry."
+    } else {
+        "Authentication may have been cancelled, or DNF could not complete the transaction."
+    };
+    let details = command_failure_details(&stderr, &stdout, fallback);
     Err(format!("DNF could not {action} {package_name}: {details}"))
 }
 
@@ -958,18 +1021,15 @@ fn command_failure_details(stderr: &str, stdout: &str, fallback: &str) -> String
     if !stdout.trim().is_empty() {
         details.push(format!("Output: {}", stdout.trim()));
     }
-
-    let details = if details.is_empty() {
-        fallback.to_string()
-    } else {
-        details.join("\n")
-    };
-
-    let mut bounded: String = details.chars().take(MAX_COMMAND_DETAILS_CHARS).collect();
-    if details.chars().count() > MAX_COMMAND_DETAILS_CHARS {
-        bounded.push_str("… (output truncated)");
+    if !details.is_empty() {
+        let joined = details.join("\n");
+        let mut bounded: String = joined.chars().take(MAX_COMMAND_DETAILS_CHARS).collect();
+        if joined.chars().count() > MAX_COMMAND_DETAILS_CHARS {
+            bounded.push_str("… (output truncated)");
+        }
+        eprintln!("Command failed:\n{bounded}");
     }
-    bounded
+    fallback.to_string()
 }
 
 #[cfg(test)]
@@ -1089,19 +1149,12 @@ mod tests {
     }
 
     #[test]
-    fn command_failure_details_include_both_streams_and_bound_output() {
+    fn command_failure_details_hide_raw_output_from_users() {
         let details =
             command_failure_details(" permission denied ", "transaction failed", "fallback");
-        assert!(details.contains("Error: permission denied"));
-        assert!(details.contains("Output: transaction failed"));
-
-        let long_output = "x".repeat(MAX_COMMAND_DETAILS_CHARS + 100);
-        let details = command_failure_details(&long_output, "", "fallback");
-        assert!(
-            details.chars().count()
-                <= MAX_COMMAND_DETAILS_CHARS + "… (output truncated)".chars().count()
-        );
-        assert!(details.ends_with("… (output truncated)"));
+        assert_eq!(details, "fallback");
+        assert!(!details.contains("permission denied"));
+        assert!(!details.contains("transaction failed"));
     }
 
     #[test]

@@ -1019,12 +1019,16 @@ pub(super) fn update_intelligence_summary(
     let mut newer_packages = 0;
     let mut compared_packages = 0;
     let mut unsupported_packages = 0;
+    let mut name_matched = false;
     let mut failed_targets = 0;
     let mut active_targets = 0;
 
     for package in packages {
         let mut has_newer_release = false;
         if let Some((release, homepage)) = release.zip(homepage) {
+            if upstream::package_name_matches_repository(homepage, &package.name) == Some(true) {
+                name_matched = true;
+            }
             let versions: Vec<_> = package
                 .chroots
                 .values()
@@ -1076,13 +1080,33 @@ pub(super) fn update_intelligence_summary(
             "upstream tag {} is a prerelease; stable update comparison skipped",
             release.version
         ),
+        (true, Some(release)) if compared_packages == 0 && unsupported_packages > 0 => {
+            let reason = if name_matched {
+                "matched package versions are not in a supported numeric format"
+            } else {
+                "no package names matched the upstream repository"
+            };
+            if release.stale_cache {
+                format!(
+                    "upstream update comparison unavailable: {reason} (cached metadata; may be out of date)"
+                )
+            } else {
+                format!("upstream update comparison unavailable: {reason}")
+            }
+        }
         (true, Some(release)) if release.stale_cache => format!(
             "{newer_packages} package(s) with a newer matched upstream release; {compared_packages} compared and {unsupported_packages} unsupported/unmatched (cached metadata; may be out of date)"
         ),
         (true, Some(_)) => format!(
             "{newer_packages} package(s) with a newer matched upstream release; {compared_packages} compared and {unsupported_packages} unsupported/unmatched"
         ),
-        _ => "upstream update comparison unavailable".to_string(),
+        (false, _) => {
+            "upstream update comparison unavailable: no project homepage was provided".to_string()
+        }
+        (true, None) => {
+            "upstream update comparison unavailable: no stable GitHub/GitLab release was available"
+                .to_string()
+        }
     };
     let build_age = copr::build_freshness_message(latest_build, now);
     let stale_release = release
@@ -1510,6 +1534,7 @@ pub(super) fn confirm_package_operation<F: Fn() + Clone + 'static>(
     on_success: F,
 ) {
     action_button.set_sensitive(false);
+    let parent_widget = parent.upcast_ref::<gtk::Widget>().clone();
     let action = if install { "Install" } else { "Remove" };
     let cancel = system::new_cancel_handle();
     let cancel_button = gtk::Button::with_label("Cancel operation");
@@ -1556,6 +1581,7 @@ pub(super) fn confirm_package_operation<F: Fn() + Clone + 'static>(
             let action_button = action_button.clone();
             let cancel_button = cancel_button.clone();
             let cancel = cancel.clone();
+            let parent_widget = parent_widget.clone();
             let action_lower = action.to_lowercase();
             move |dialog, _response| {
                 dialog.set_can_close(false);
@@ -1567,6 +1593,7 @@ pub(super) fn confirm_package_operation<F: Fn() + Clone + 'static>(
                 let feedback = feedback.clone();
                 let action_button = action_button.clone();
                 let dialog = dialog.clone();
+                let parent_widget = parent_widget.clone();
                 let on_success = on_success.clone();
                 let operation_cancel = cancel.clone();
                 gtk::glib::MainContext::default().spawn_local(async move {
@@ -1601,8 +1628,84 @@ pub(super) fn confirm_package_operation<F: Fn() + Clone + 'static>(
                             on_success();
                         }
                         Ok(Err(error)) => {
-                            action_button.set_sensitive(true);
-                            feedback.set_text(&error);
+                            if !install && error.contains(system::METADATA_REFRESH_HINT) {
+                                feedback.set_text(&error);
+                                let retry_dialog = adw::AlertDialog::builder()
+                                    .heading("Refresh DNF metadata?")
+                                    .body("Removal needs newer repository metadata from the local DNF cache. Refresh it now and try the removal again?")
+                                    .build();
+                                retry_dialog.add_response("cancel", "Cancel");
+                                retry_dialog.add_response("refresh", "Refresh and retry");
+                                retry_dialog.set_response_appearance(
+                                    "refresh",
+                                    adw::ResponseAppearance::Suggested,
+                                );
+                                retry_dialog.set_default_response(Some("cancel"));
+                                retry_dialog.set_close_response("cancel");
+                                retry_dialog.connect_response(Some("cancel"), {
+                                    let action_button = action_button.clone();
+                                    move |_dialog, _response| {
+                                        action_button.set_sensitive(true);
+                                    }
+                                });
+                                retry_dialog.connect_response(Some("refresh"), {
+                                    let parent_widget = parent_widget.clone();
+                                    let feedback = feedback.clone();
+                                    let action_button = action_button.clone();
+                                    let on_success = on_success.clone();
+                                    let operation_name = operation_name.clone();
+                                    move |dialog, _response| {
+                                        dialog.close();
+                                        feedback.set_text("Refreshing DNF metadata…");
+                                        let parent_widget = parent_widget.clone();
+                                        let feedback = feedback.clone();
+                                        let action_button = action_button.clone();
+                                        let on_success = on_success.clone();
+                                        let operation_name = operation_name.clone();
+                                        gtk::glib::MainContext::default()
+                                            .spawn_local(async move {
+                                                let refresh_cancel =
+                                                    system::new_cancel_handle();
+                                                let refresh_result =
+                                                    gtk::gio::spawn_blocking(move || {
+                                                        system::refresh_dnf_metadata_with_cancel(
+                                                            &refresh_cancel,
+                                                        )
+                                                    })
+                                                    .await;
+                                                match refresh_result {
+                                                    Ok(Ok(())) => {
+                                                        feedback.set_text(
+                                                            "DNF metadata refreshed. Confirm the removal again.",
+                                                        );
+                                                        confirm_package_operation(
+                                                            &parent_widget,
+                                                            operation_name,
+                                                            false,
+                                                            feedback,
+                                                            &action_button,
+                                                            on_success,
+                                                        );
+                                                    }
+                                                    Ok(Err(error)) => {
+                                                        action_button.set_sensitive(true);
+                                                        feedback.set_text(&error);
+                                                    }
+                                                    Err(_) => {
+                                                        action_button.set_sensitive(true);
+                                                        feedback.set_text(
+                                                            "The background metadata refresh failed unexpectedly.",
+                                                        );
+                                                    }
+                                                }
+                                            });
+                                    }
+                                });
+                                retry_dialog.present(Some(&parent_widget));
+                            } else {
+                                action_button.set_sensitive(true);
+                                feedback.set_text(&error);
+                            }
                         }
                         Err(_) => {
                             action_button.set_sensitive(true);

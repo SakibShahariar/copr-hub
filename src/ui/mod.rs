@@ -674,7 +674,45 @@ mod url_tests {
     fn update_intelligence_does_not_guess_when_release_data_is_missing() {
         let summary = update_intelligence_summary(&[], None, None, None, 1_800_000_000);
         assert!(summary.contains("upstream update comparison unavailable"));
+        assert!(summary.contains("no project homepage was provided"));
         assert!(summary.contains("0 failed build target(s)"));
+    }
+
+    #[test]
+    fn update_intelligence_explains_unmatched_and_unsupported_versions() {
+        let release = upstream::UpstreamRelease {
+            version: "1.3.0".into(),
+            name: "Tool 1.3.0".into(),
+            published_at: None,
+            url: None,
+            stale_cache: false,
+            prerelease: false,
+        };
+        let unmatched: Vec<copr::MonitoredPackage> = serde_json::from_str(
+            r#"[{"name":"other","chroots":{"fedora-44-x86_64":{"state":"succeeded","pkg_version":"1.2.0-1"}}}]"#,
+        )
+        .unwrap();
+        let summary = update_intelligence_summary(
+            &unmatched,
+            Some("https://github.com/demo/tool"),
+            Some(&release),
+            None,
+            1_800_000_000,
+        );
+        assert!(summary.contains("no package names matched the upstream repository"));
+
+        let unsupported: Vec<copr::MonitoredPackage> = serde_json::from_str(
+            r#"[{"name":"tool","chroots":{"fedora-44-x86_64":{"state":"succeeded","pkg_version":"1:1.2.0-1"}}}]"#,
+        )
+        .unwrap();
+        let summary = update_intelligence_summary(
+            &unsupported,
+            Some("https://github.com/demo/tool"),
+            Some(&release),
+            None,
+            1_800_000_000,
+        );
+        assert!(summary.contains("matched package versions are not in a supported numeric format"));
     }
 
     #[test]

@@ -927,4 +927,36 @@ mod tests {
         assert_eq!(backups.len(), 1);
         fs::remove_dir_all(dir).unwrap();
     }
+
+    #[test]
+    fn missing_and_oversized_monitoring_data_are_distinguished() {
+        use super::read_json_with_notice;
+        let dir = std::env::temp_dir().join(format!(
+            "copr-hub-monitoring-size-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+
+        let missing = dir.join("missing.json");
+        let (value, notice): (Option<serde_json::Value>, Option<String>) =
+            read_json_with_notice(&missing, 1024);
+        assert!(value.is_none());
+        assert!(notice.is_none());
+        assert!(!missing.exists());
+
+        let oversized = dir.join("oversized.json");
+        fs::write(&oversized, vec![b'x'; 2048]).unwrap();
+        let (value, notice): (Option<serde_json::Value>, Option<String>) =
+            read_json_with_notice(&oversized, 1024);
+        assert!(value.is_none());
+        assert!(notice
+            .expect("oversized file should be reported")
+            .contains("exceeds"));
+        assert!(!oversized.exists());
+
+        fs::remove_dir_all(dir).unwrap();
+    }
 }
