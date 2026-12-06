@@ -72,8 +72,6 @@ fn confirm_export_overwrite(
     dialog.present(Some(parent));
 }
 
-
-
 pub(super) fn connect_import_button(
     import: &gtk::Button,
     refresh: &gtk::Button,
