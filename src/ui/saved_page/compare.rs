@@ -63,8 +63,8 @@ pub(super) fn show_compare_picker(parent: &adw::ApplicationWindow) {
         );
         let check = gtk::CheckButton::new();
         let row = adw::ActionRow::builder()
-            .title(format!("{} (@{})", project.name, project.owner))
-            .subtitle(description)
+            .title(esc(&format!("{} (@{})", project.name, project.owner)))
+            .subtitle(esc(&description))
             .subtitle_lines(2)
             .activatable_widget(&check)
             .build();

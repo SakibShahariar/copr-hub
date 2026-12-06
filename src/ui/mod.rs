@@ -510,6 +510,10 @@ pub(super) async fn record_activity(
         .unwrap_or_else(|_| Err("The background activity task failed unexpectedly.".to_string()))
 }
 
+pub(super) fn esc(s: &str) -> gtk::glib::GString {
+    gtk::glib::markup_escape_text(s)
+}
+
 pub(super) fn build_action_menu(
     actions: &[(&str, &str, &gtk::Button)],
     tooltip: &str,
@@ -517,7 +521,7 @@ pub(super) fn build_action_menu(
     let group = adw::PreferencesGroup::new();
     for (label, icon_name, button) in actions {
         let row = adw::ActionRow::builder()
-            .title(*label)
+            .title(esc(label))
             .activatable(true)
             .build();
         row.add_prefix(&gtk::Image::from_icon_name(icon_name));

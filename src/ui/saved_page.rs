@@ -704,8 +704,8 @@ fn render_saved_projects(
             140,
         );
         let row = adw::ActionRow::builder()
-            .title(project.name.as_str())
-            .subtitle(format!("@{} · {}", project.owner, description))
+            .title(esc(&project.name))
+            .subtitle(esc(&format!("@{} · {}", project.owner, description)))
             .subtitle_lines(2)
             .activatable(true)
             .build();
@@ -783,7 +783,7 @@ fn render_saved_projects(
                                         freshness,
                                         targets
                                     );
-                                    row.set_subtitle(&summary);
+                                    row.set_subtitle(&esc(&summary));
                                     feedback.set_text(&format!(
                                         "Health checked for {}/{}: {} failed target(s) reported. Build status is informational, not a security assessment.",
                                         name, owner, failed
@@ -796,7 +796,7 @@ fn render_saved_projects(
                                     .await;
                                 }
                                 Ok(Err(error)) => {
-                                    row.set_subtitle(&format!("Health check failed: {error}"));
+                                    row.set_subtitle(&esc(&format!("Health check failed: {error}")));
                                     feedback.set_text(&format!(
                                         "Could not check {}/{}: {error}",
                                         name, owner

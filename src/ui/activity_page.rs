@@ -563,12 +563,12 @@ fn refresh_activity(
                 ));
                 for entry in entries {
                     let row = adw::ActionRow::builder()
-                        .title(format!("{} — {}", entry.action, entry.target))
-                        .subtitle(format!(
+                        .title(esc(&format!("{} — {}", entry.action, entry.target)))
+                        .subtitle(esc(&format!(
                             "{} · {}",
                             format_activity_timestamp(entry.timestamp),
                             entry.summary
-                        ))
+                        )))
                         .subtitle_lines(1)
                         .build();
                     row.set_widget_name(&format!(

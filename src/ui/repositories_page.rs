@@ -298,7 +298,7 @@ fn render_repositories(
                     } else {
                         format!("Disabled · {disabled}")
                     };
-                    let section_row = adw::ActionRow::builder().title(section_title).build();
+                    let section_row = adw::ActionRow::builder().title(esc(&section_title)).build();
                     section_row.set_selectable(false);
                     section_row.set_activatable(false);
                     section_row.add_css_class("dim-label");
@@ -312,8 +312,8 @@ fn render_repositories(
                     "Disabled"
                 };
                 let row = adw::ActionRow::builder()
-                    .title(repository.name.as_str())
-                    .subtitle(repository.id.as_str())
+                    .title(esc(&repository.name))
+                    .subtitle(esc(&repository.id))
                     .subtitle_lines(1)
                     .build();
                 row.set_widget_name(&format!(
@@ -344,7 +344,7 @@ fn render_repositories(
                     .to_string_lossy();
                 let file_row = adw::ActionRow::builder()
                     .title("Repository file")
-                    .subtitle(file_name.as_ref())
+                    .subtitle(esc(&file_name))
                     .subtitle_lines(3)
                     .build();
                 file_row.set_tooltip_text(Some(&repository.file.display().to_string()));
@@ -395,9 +395,9 @@ fn render_repositories(
                             }
                             Ok(Err(error)) => {
                                 origin_state.set(RepositoryOriginState::Unavailable);
-                                origin_row.set_subtitle(&format!(
+                                origin_row.set_subtitle(&esc(&format!(
                                     "Could not read recorded DNF install origins: {error}"
-                                ));
+                                )));
                                 origin_row.set_tooltip_text(Some(&error));
                                 repair_state.set_visible(
                                     system::dnf5_system_state_permission_repair_available(&error),
@@ -452,9 +452,9 @@ fn render_repositories(
                                         }
                                         Ok(Err(error)) => {
                                             origin_state.set(RepositoryOriginState::Unavailable);
-                                            origin_row.set_subtitle(&format!(
+                                            origin_row.set_subtitle(&esc(&format!(
                                                 "Could not read installed package origins: {error}"
-                                            ));
+                                            )));
                                             repair_state.set_visible(
                                                 system::dnf5_system_state_permission_repair_available(&error),
                                             );
@@ -473,7 +473,7 @@ fn render_repositories(
                                 }
                                 Ok(Err(error)) => {
                                     origin_state.set(RepositoryOriginState::Unavailable);
-                                    origin_row.set_subtitle(&error);
+                                    origin_row.set_subtitle(&esc(&error));
                                     repair_state.set_label("Try again");
                                     repair_state.set_sensitive(true);
                                 }
@@ -559,7 +559,7 @@ fn render_repositories(
                     });
                     let copy_row = adw::ActionRow::builder()
                         .title("Equivalent DNF command")
-                        .subtitle(&command)
+                        .subtitle(esc(&command))
                         .subtitle_lines(3)
                         .build();
                     copy_row.add_suffix(&copy_command);
@@ -684,7 +684,7 @@ fn show_repository_details(
     overview.add(
         &adw::ActionRow::builder()
             .title("Configuration file")
-            .subtitle(repository.file.display().to_string())
+            .subtitle(esc(&repository.file.display().to_string()))
             .subtitle_lines(2)
             .build(),
     );
@@ -729,7 +729,7 @@ fn set_installed_origin_summary(row: &adw::ActionRow, packages: &[String]) {
             preview.join(", ")
         )
     };
-    row.set_subtitle(&text);
+    row.set_subtitle(&esc(&text));
     row.set_tooltip_text(Some(&format!(
         "DNF recorded these RPM install origins. This does not prove the repository currently provides them or would supply an upgrade.\n\nPackages: {names}"
     )));

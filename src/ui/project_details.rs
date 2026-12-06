@@ -126,7 +126,7 @@ fn populate_project_details(
 
     let owner = adw::ActionRow::builder()
         .title("Project owner")
-        .subtitle(format!("@{}", project.owner))
+        .subtitle(esc(&format!("@{}", project.owner)))
         .build();
     owner.add_prefix(&gtk::Image::from_icon_name("avatar-default-symbolic"));
     let downloads_row = adw::ActionRow::builder()
@@ -152,7 +152,7 @@ fn populate_project_details(
             Ok(Ok(count)) => {
                 downloads_row.set_subtitle(&format!("{count} package download(s) reported by COPR"))
             }
-            Ok(Err(error)) => downloads_row.set_subtitle(&format!("Unavailable: {error}")),
+            Ok(Err(error)) => downloads_row.set_subtitle(&esc(&format!("Unavailable: {error}"))),
             Err(_) => downloads_row.set_subtitle("The background download-count lookup failed."),
         }
     });
@@ -946,8 +946,8 @@ fn render_build_history(
             build.chroots.join(", ")
         };
         let row = adw::ActionRow::builder()
-            .title(format!("{package_name} {version}"))
-            .subtitle(format!("{state} · {date} · {target_summary}"))
+            .title(esc(&format!("{package_name} {version}")))
+            .subtitle(esc(&format!("{state} · {date} · {target_summary}")))
             .subtitle_lines(2)
             .build();
         row.add_prefix(&gtk::Image::from_icon_name(
@@ -1092,12 +1092,12 @@ fn render_project_monitor(
                     .collect::<Vec<_>>()
                     .join(" · ");
                 let row = adw::ActionRow::builder()
-                    .title(package.name.as_str())
-                    .subtitle(if summary.is_empty() {
+                    .title(esc(&package.name))
+                    .subtitle(esc(&(if summary.is_empty() {
                         "No build-target information reported".to_string()
                     } else {
                         summary.clone()
-                    })
+                    })))
                     .subtitle_lines(2)
                     .build();
                 row.add_prefix(&app_icon_image(
@@ -1305,7 +1305,7 @@ fn show_build_targets(
     targets: &[(String, String, Option<String>)],
 ) {
     let dialog = adw::Dialog::builder()
-        .title(format!("{package_name} build targets"))
+        .title(esc(&format!("{package_name} build targets")))
         .content_width(520)
         .content_height(480)
         .build();
@@ -1340,8 +1340,8 @@ fn show_build_targets(
             .map(|version| format!("{state} · {version}"))
             .unwrap_or_else(|| state.clone());
         let row = adw::ActionRow::builder()
-            .title(target.as_str())
-            .subtitle(subtitle)
+            .title(esc(target))
+            .subtitle(esc(&subtitle))
             .subtitle_lines(2)
             .build();
         row.add_prefix(&gtk::Image::from_icon_name("package-x-generic-symbolic"));

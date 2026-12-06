@@ -591,8 +591,8 @@ fn render_installed_package_rows(
             update_text.as_deref().unwrap_or("")
         );
         let row = adw::ActionRow::builder()
-            .title(package.name.as_str())
-            .subtitle(subtitle)
+            .title(esc(&package.name))
+            .subtitle(esc(&subtitle))
             .subtitle_lines(2)
             .activatable(true)
             .build();
@@ -708,7 +708,7 @@ fn show_package_details(
     action_button: Option<&gtk::Button>,
 ) {
     let page = adw::NavigationPage::builder()
-        .title(package.name.as_str())
+        .title(esc(&package.name))
         .build();
     if let Some(button) = action_button {
         let button = button.clone();
@@ -744,13 +744,13 @@ fn show_package_details(
     overview.add(
         &adw::ActionRow::builder()
             .title("Installed version")
-            .subtitle(&package.version)
+            .subtitle(esc(&package.version))
             .build(),
     );
     overview.add(
         &adw::ActionRow::builder()
             .title("Repository")
-            .subtitle(&package.repository)
+            .subtitle(esc(&package.repository))
             .build(),
     );
     if !candidates.is_empty() {
@@ -763,7 +763,7 @@ fn show_package_details(
         overview.add(
             &adw::ActionRow::builder()
                 .title("Upgrade candidates")
-                .subtitle(candidate_text)
+                .subtitle(esc(&candidate_text))
                 .subtitle_lines(6)
                 .build(),
         );
@@ -843,13 +843,13 @@ fn show_package_details(
                 } else {
                     impact.requirements.join("\n")
                 };
-                requirements_row.set_subtitle(&requirements_text);
+                requirements_row.set_subtitle(&esc(&requirements_text));
                 let required_by_text = if impact.required_by.is_empty() {
                     "No installed package was reported as requiring this package.".to_string()
                 } else {
                     impact.required_by.join("\n")
                 };
-                required_by_row.set_subtitle(&required_by_text);
+                required_by_row.set_subtitle(&esc(&required_by_text));
             }
             Ok(Err(error)) => {
                 dependency_status.set_text(&format!("Could not inspect dependencies: {error}"));

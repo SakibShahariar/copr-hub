@@ -710,7 +710,7 @@ fn create_project_row(
     };
     let row = adw::ActionRow::builder()
         .title(gtk::glib::markup_escape_text(&project.name))
-        .subtitle(subtitle.clone())
+        .subtitle(esc(&subtitle))
         .subtitle_lines(2)
         .activatable(true)
         .build();
