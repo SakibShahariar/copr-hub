@@ -572,8 +572,10 @@ fn populate_project_details(
                                 snapshot.history_fetched_at_unix,
                                 true,
                             );
+                            let refresh_error =
+                                crate::ui::user_error("Live build-history refresh failed", &error);
                             timeline_status.set_text(&format!(
-                                "{} · Live refresh failed: {error}",
+                                "{} · {refresh_error}",
                                 timeline_status.text()
                             ));
                         } else {
@@ -717,8 +719,10 @@ fn populate_project_details(
                 Ok(Err(error)) => {
                     let cached = snapshot_state.get().and_then(|snapshot| {
                         snapshot.monitor.map(|monitor| {
+                            let refresh_error =
+                                crate::ui::user_error("Live project refresh failed", &error);
                             let note = format!(
-                                "Live refresh failed: {error} · showing offline snapshot: {}{}",
+                                "{refresh_error} · showing offline snapshot: {}{}",
                                 snapshots::cache_age_label(snapshot.monitor_fetched_at_unix),
                                 if snapshots::cache_is_stale(snapshot.monitor_fetched_at_unix) {
                                     " · STALE"
@@ -856,8 +860,10 @@ fn populate_project_details(
                     if let Some(snapshot) = snapshot_state.get() {
                         if let Some(release) = snapshot.upstream_release {
                             update_release_notes_link(&release_notes, &release);
+                            let refresh_error =
+                                crate::ui::user_error("Could not refresh upstream releases", &error);
                             upstream_status.set_text(&format!(
-                                "Could not refresh upstream releases: {error} · showing cached {} · {}{}",
+                                "{refresh_error} · showing cached {} · {}{}",
                                 release.version,
                                 snapshots::cache_age_label(snapshot.upstream_fetched_at_unix),
                                 if snapshots::cache_is_stale(snapshot.upstream_fetched_at_unix) {
@@ -868,11 +874,17 @@ fn populate_project_details(
                             ));
                             Some(release)
                         } else {
-                            upstream_status.set_text(&format!("Could not check upstream releases: {error}"));
+                            upstream_status.set_text(&crate::ui::user_error(
+                                "Could not check upstream releases",
+                                &error,
+                            ));
                             None
                         }
                     } else {
-                        upstream_status.set_text(&format!("Could not check upstream releases: {error}"));
+                        upstream_status.set_text(&crate::ui::user_error(
+                                "Could not check upstream releases",
+                                &error,
+                            ));
                         None
                     }
                 }
