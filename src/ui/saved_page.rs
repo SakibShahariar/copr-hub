@@ -178,7 +178,7 @@ pub(super) fn build_saved_page(
     });
 
     let (initial_config, config_notice) = monitoring::load_config_with_notice();
-    let state_notice = monitoring::load_state_with_notice().1;
+    let state_notice = monitoring::state_load_notice();
     let monitoring_toggle = gtk::Switch::new();
     monitoring_toggle.set_active(initial_config.enabled);
     monitoring_toggle.set_valign(gtk::Align::Center);
