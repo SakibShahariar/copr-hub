@@ -24,10 +24,10 @@ Persistent repository-specific record of commit-level CI checks and red-cross in
 
 - Repository: `SakibShahariar/copr-hub`
 - Default branch: `main`
-- Checkpoint SHA: `e3425fbe9eb54344cc393e9cb75f339a6ecfc14b`
+- Checkpoint SHA: `c69bc346226d13f437c7fef154cd897257bf6449`
 - Initialized: 2026-11-02
 - Baseline: latest branch tip queried through combined commit-status endpoint; empty status list recorded as **unavailable**, not green/red. Older history was not retroactively audited during setup.
-- Next session: review commits after `e3425fbe9eb54344cc393e9cb75f339a6ecfc14b`, including this ledger-only update.
+- Next session: review commits after `c69bc346226d13f437c7fef154cd897257bf6449`, including this ledger-only update.
 
 ## Initial baseline
 
@@ -622,3 +622,35 @@ The 23 commits after the previous checkpoint through e3425fb were checked agains
 - 7c9ba578 inherited the same E0282 compile error because it was committed before the correction. 6249addb added the explicit Result<(), String> type and passed the full CI workflow.
 - e91ed0ac and d9eda4cf failed formatting because of an extra blank line before the backup-config persistence test module. bd46dc26 corrected it and passed formatting, tests, compilation, and Clippy.
 - CodeQL for bd46dc26 was still running at ledger update time (#47655023088); it remains pending, not green.
+
+
+## Continued UI reliability audit after 025182b (2026-12-06)
+
+The following commits were reviewed individually against their CI runs.
+
+| Commit SHA | Subject | CI result / workflow run |
+|---|---|---|
+| b81fb148 | fix(repositories): dim actions while origin data is unavailable | red (#47656394649) |
+| 03046896 | fix(repositories): keep unavailable actions dimmed | green (#47656416660) |
+| a1cb06fd | fix(ui): keep internal error details out of status labels | red (#47658296082) |
+| 7f45163d | fix(ui): sanitize remaining settings and comparison errors | red (#47658406492) |
+| 576c3d46 | fix(ui): log sanitized project and import failures | red (#47658545814) |
+| 0917c545 | style: apply rustfmt to sanitized UI errors | red (#47658761676) |
+| 561efb99 | fix(ui): sanitize cached project refresh warnings | red (#47658862698) |
+| 85c0c785 | style: fix remaining rustfmt differences in UI errors | red (#47658977877) |
+| a62ae7e2 | style: match rustfmt for cached history warning | red (#47659087453) |
+| 4adc2817 | test(ui): verify internal errors are hidden from labels | red (#47659293297) |
+| 80fdce96 | fix(ui): satisfy clippy for search error reporting | red (#47659364785) |
+| bdd800dc | test(ui): import sanitized error helper in regression test | red (#47659417538) |
+| 3d3ba852 | style: format sanitized error helper test imports | green (#47659559706) |
+| 64130845 | refactor(ui): make sanitized error helper borrow diagnostics | green (#47659678231) |
+| c69bc346 | fix(ui): sanitize repository scan failure details | green (#47659774104) |
+
+### Red-run diagnosis and follow-up
+
+- b81fb148 failed unit tests; 03046896 corrected the repository action-state behavior and passed CI.
+- a1cb06fd through 85c0c785 initially failed formatting as the error-presenter call sites were normalized across the affected pages. The rustfmt corrections were completed by 3d3ba852.
+- a62ae7e2 failed Clippy on a needless borrow in Discover; 80fdce96 corrected the call, and the follow-up test/import commits completed the regression test.
+- 4adc2817 failed unit tests because the new test had not imported the helper; bdd800dc added the import, and 3d3ba852 corrected its rustfmt order.
+- 64130845 passed formatting, tests, compilation, and Clippy. c69bc346 also passed the full CI workflow after sanitizing repository-scan failures.
+- CodeQL for 3d3ba852 passed (#47659559794). CodeQL for 64130845 (#47659678256) and c69bc346 (#47659774132) was still running at ledger update time and remains pending.

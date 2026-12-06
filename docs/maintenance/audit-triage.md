@@ -23,7 +23,7 @@ Scope: the 99 audit issues in #50–#148. This file records the A–E category f
 | #61 | B | Project Details save/remove and its activity write now run in a background worker; live GNOME validation remains.
 | #62 | B | Import/export/clear and history refresh now run in background workers with stale-refresh protection; live GNOME validation remains.
 | #63 | B | Duplicate scope of #62; track clear-history behavior with #62 and verify its response path. |
-| #64 | B | Separate user-facing errors from diagnostics; verify visible copy on each page. |
+| #64 | B | Shared error presenter logs diagnostics to stderr and sanitizes Saved, Activity, Discover, Installed, Repositories, Project Details, comparison, and settings errors; live GNOME copy/log review remains. |
 | #66 | B | Add scan progress and verify it remains responsive during a live scan. |
 | #67 | B | Replace debug-formatted manual-monitor errors with user-facing guidance. |
 | #68 | B | Include a concise scheduled-backup failure reason; verify desktop notification content. |
@@ -33,7 +33,7 @@ Scope: the 99 audit issues in #50–#148. This file records the A–E category f
 | #73 | A | Owner chose a module split; repository actions, project monitor rendering, and Saved-list rendering are now submodules. Continue splitting the remaining page construction and settings/import/export code. |
 | #75 | C | Transaction preview/confirmation must be tested against real Fedora DNF behavior. |
 | #76 | C | Missing-cache recovery depends on actual DNF metadata and offline/online behavior. |
-| #77 | E | Decide how much raw DNF/pkexec output should be shown versus retained for diagnostics. |
+| #77 | B | DNF/pkexec stdout and stderr are retained only in bounded stderr diagnostics; user-facing errors receive actionable fallback text. Verify the messages and diagnostic visibility in live Fedora/GNOME. |
 | #82 | B | Clarify that DNF reports recorded install origin, not necessarily the current provider. |
 | #83 | B | Surface candidate version and repository in Installed rows; verify layout. |
 | #84 | B | Distinguish exact 100-item results from truncated output and show the limit in dependency details. |
