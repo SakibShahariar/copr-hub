@@ -278,7 +278,12 @@ pub(super) fn launch_manual_monitor(
         .await
         {
             Ok(notifications) => {
-                feedback.set_text(&manual_monitor_summary(notifications.len()));
+                let summary = manual_monitor_summary(notifications.len());
+                if let Some(notice) = monitoring::state_save_notice() {
+                    feedback.set_text(&format!("{summary} {notice}"));
+                } else {
+                    feedback.set_text(&summary);
+                }
             }
             Err(error) => {
                 eprintln!("Manual monitoring worker failed: {error:?}");

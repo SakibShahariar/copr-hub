@@ -5,12 +5,28 @@ use std::fs;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const MAX_STATE_BYTES: u64 = 2 * 1024 * 1024;
 const DEFAULT_FRESHNESS_THRESHOLD_DAYS: u32 = 90;
 
 static MONITORING_CHECK_RUNNING: AtomicBool = AtomicBool::new(false);
+static STATE_SAVE_NOTICE: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+
+fn set_state_save_notice(notice: Option<String>) {
+    if let Ok(mut current) = STATE_SAVE_NOTICE.get_or_init(|| Mutex::new(None)).lock() {
+        *current = notice;
+    }
+}
+
+pub fn state_save_notice() -> Option<String> {
+    STATE_SAVE_NOTICE
+        .get_or_init(|| Mutex::new(None))
+        .lock()
+        .ok()
+        .and_then(|notice| notice.clone())
+}
 
 /// Exclusive guard for the app-wide monitoring scan.
 pub(crate) struct MonitoringCheckGuard;
@@ -517,10 +533,17 @@ where
         }
     }
 
-    if let Err(error) = save(&state) {
-        eprintln!(
-            "Could not save monitoring state; generated alerts will still be reported: {error}"
-        );
+    match save(&state) {
+        Ok(()) => set_state_save_notice(None),
+        Err(error) => {
+            eprintln!(
+                "Could not save monitoring state; generated alerts will still be reported: {error}"
+            );
+            set_state_save_notice(Some(
+                "Monitoring data could not be saved. Alerts from this check were still reported, but some may repeat after Copr Hub restarts."
+                    .to_string(),
+            ));
+        }
     }
     for (project, summary) in activity_changes {
         record_activity_change(&project, &summary);

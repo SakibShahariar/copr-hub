@@ -265,6 +265,7 @@ pub(super) fn build_saved_page(
 
     let (initial_config, config_notice) = monitoring::load_config_with_notice();
     let state_notice = monitoring::state_load_notice();
+    let save_notice = monitoring::state_save_notice();
     let monitoring_toggle = gtk::Switch::new();
     monitoring_toggle.set_active(initial_config.enabled);
     monitoring_toggle.set_valign(gtk::Align::Center);
@@ -278,14 +279,15 @@ pub(super) fn build_saved_page(
         .build();
     monitoring_row.add_suffix(&monitoring_toggle);
 
-    let monitoring_note_text = match (config_notice, state_notice) {
-        (Some(notice), _) => format!(
+    let monitoring_note_text = match (config_notice, state_notice, save_notice) {
+        (Some(notice), _, _) => format!(
             "{notice} Monitoring is using default settings until you change them. Checks run every six hours while the app is open."
         ),
-        (None, Some(notice)) => format!(
+        (None, Some(notice), _) => format!(
             "{notice} Monitoring will rebuild its baseline at the next check, so already-failing projects will not alert until their state changes."
         ),
-        (None, None) => "Optional · checks run every six hours while the app is open; notifications are sent only for changes after the first baseline.".to_string(),
+        (None, None, Some(notice)) => notice,
+        (None, None, None) => "Optional · checks run every six hours while the app is open; notifications are sent only for changes after the first baseline.".to_string(),
     };
     let monitoring_note = gtk::Label::builder()
         .label(monitoring_note_text)
