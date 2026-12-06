@@ -5,6 +5,92 @@ mod compare;
 
 use compare::show_compare_picker;
 
+#[derive(Debug, Clone, Copy)]
+enum NotificationPreference {
+    FailedBuilds,
+    UpstreamNewer,
+    Stale,
+    BackupResults,
+}
+
+fn apply_notification_preference(
+    preference: NotificationPreference,
+    enabled: bool,
+) -> Result<(), String> {
+    match preference {
+        NotificationPreference::BackupResults => backups::set_notify_backup_results(enabled),
+        NotificationPreference::FailedBuilds
+        | NotificationPreference::UpstreamNewer
+        | NotificationPreference::Stale => {
+            let mut config = monitoring::load_config();
+            match preference {
+                NotificationPreference::FailedBuilds => config.notify_failed_builds = enabled,
+                NotificationPreference::UpstreamNewer => config.notify_upstream_newer = enabled,
+                NotificationPreference::Stale => config.notify_stale = enabled,
+                NotificationPreference::BackupResults => unreachable!(),
+            }
+            monitoring::save_config(&config)
+        }
+    }
+}
+
+fn notification_row(
+    feedback: &gtk::Label,
+    title: &str,
+    subtitle: &str,
+    tooltip: &str,
+    initial: bool,
+    preference: NotificationPreference,
+) -> adw::ActionRow {
+    let toggle = gtk::Switch::new();
+    toggle.set_active(initial);
+    toggle.set_valign(gtk::Align::Center);
+    toggle.set_tooltip_text(Some(tooltip));
+    let row = adw::ActionRow::builder()
+        .title(title)
+        .subtitle(subtitle)
+        .activatable_widget(&toggle)
+        .build();
+    row.add_suffix(&toggle);
+    let applying = Rc::new(Cell::new(false));
+    toggle.connect_active_notify({
+        let feedback = feedback.clone();
+        let applying = applying.clone();
+        move |toggle| {
+            if applying.get() {
+                return;
+            }
+            let enabled = toggle.is_active();
+            let revert_toggle = toggle.clone();
+            let feedback = feedback.clone();
+            let applying = applying.clone();
+            gtk::glib::MainContext::default().spawn_local(async move {
+                let result = gtk::gio::spawn_blocking(move || {
+                    apply_notification_preference(preference, enabled)
+                })
+                .await;
+                match result {
+                    Ok(Ok(())) => feedback.set_text("Notification preference saved."),
+                    Ok(Err(error)) => {
+                        applying.set(true);
+                        revert_toggle.set_active(!enabled);
+                        applying.set(false);
+                        feedback
+                            .set_text(&format!("Could not save notification preference: {error}"));
+                    }
+                    Err(_) => {
+                        applying.set(true);
+                        revert_toggle.set_active(!enabled);
+                        applying.set(false);
+                        feedback.set_text("The background settings save failed unexpectedly.");
+                    }
+                }
+            });
+        }
+    });
+    row
+}
+
 fn run_export(
     parent: &adw::ApplicationWindow,
     path: std::path::PathBuf,
@@ -355,6 +441,44 @@ pub(super) fn build_saved_page(
         .build();
     backup_group.add(&backup_row);
     content.append(&backup_group);
+
+    let notifications_group = adw::PreferencesGroup::builder()
+        .title("Notifications")
+        .description("Choose which events send desktop notifications while Copr Hub is open.")
+        .build();
+    notifications_group.add(&notification_row(
+        &feedback,
+        "Failed builds",
+        "Newly failed build targets or a failed latest build",
+        "Notify when a monitored project gains a failed build target",
+        initial_config.notify_failed_builds,
+        NotificationPreference::FailedBuilds,
+    ));
+    notifications_group.add(&notification_row(
+        &feedback,
+        "Newer upstream releases",
+        "A newer release than the last observed version",
+        "Notify when upstream publishes a newer release",
+        initial_config.notify_upstream_newer,
+        NotificationPreference::UpstreamNewer,
+    ));
+    notifications_group.add(&notification_row(
+        &feedback,
+        "Stale projects",
+        "Build activity crosses the freshness threshold",
+        "Notify when a project has no recent builds",
+        initial_config.notify_stale,
+        NotificationPreference::Stale,
+    ));
+    notifications_group.add(&notification_row(
+        &feedback,
+        "Backup results",
+        "Scheduled local backup success or failure",
+        "Notify after scheduled backups run",
+        backups::load_config().notify_backup_results,
+        NotificationPreference::BackupResults,
+    ));
+    content.append(&notifications_group);
 
     export.connect_clicked({
         let parent_for_response = parent.clone();

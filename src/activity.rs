@@ -252,7 +252,8 @@ pub fn import_from(path: &std::path::Path) -> Result<ActivityImportSummary, Stri
             .ok_or_else(|| "Could not determine the activity history directory.".to_string())?;
         fs::create_dir_all(parent)
             .map_err(|error| format!("Could not create activity history directory: {error}"))?;
-        let contents = serde_json::to_vec_pretty(&entries)
+        // History is machine-read; keep the compact form used by record().
+        let contents = serde_json::to_vec(&entries)
             .map_err(|error| format!("Could not encode merged activity history: {error}"))?;
         storage::atomic_write(&path, &contents)
             .map_err(|error| format!("Could not save imported activity history: {error}"))?;

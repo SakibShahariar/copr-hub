@@ -35,12 +35,25 @@ fn default_freshness_threshold_days() -> u32 {
     DEFAULT_FRESHNESS_THRESHOLD_DAYS
 }
 
+fn default_notification_enabled() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MonitoringConfig {
     #[serde(default)]
     pub enabled: bool,
     #[serde(default = "default_freshness_threshold_days")]
     pub freshness_threshold_days: u32,
+    /// Whether newly failed build targets / a failed latest build notify.
+    #[serde(default = "default_notification_enabled")]
+    pub notify_failed_builds: bool,
+    /// Whether newer upstream releases notify.
+    #[serde(default = "default_notification_enabled")]
+    pub notify_upstream_newer: bool,
+    /// Whether crossing the freshness (staleness) threshold notifies.
+    #[serde(default = "default_notification_enabled")]
+    pub notify_stale: bool,
 }
 
 impl Default for MonitoringConfig {
@@ -48,7 +61,27 @@ impl Default for MonitoringConfig {
         Self {
             enabled: false,
             freshness_threshold_days: DEFAULT_FRESHNESS_THRESHOLD_DAYS,
+            notify_failed_builds: true,
+            notify_upstream_newer: true,
+            notify_stale: true,
         }
+    }
+}
+
+/// Whether one alert string should become a desktop notification under the
+/// user's notification preferences. Unknown alert kinds default to enabled
+/// so new alert types are never silently swallowed.
+pub fn notification_enabled_for_alert(config: &MonitoringConfig, alert: &str) -> bool {
+    if alert.contains("newly failed build target")
+        || alert.contains("latest project build has failed")
+    {
+        config.notify_failed_builds
+    } else if alert.contains("become stale") {
+        config.notify_stale
+    } else if alert.contains("New upstream release detected") {
+        config.notify_upstream_newer
+    } else {
+        true
     }
 }
 
@@ -800,6 +833,52 @@ mod tests {
     #[test]
     fn first_observation_establishes_baseline_without_alerts() {
         assert!(compare_states(None, &state()).is_empty());
+    }
+
+    #[test]
+    fn notification_preferences_default_on_and_gate_each_alert_kind() {
+        use super::{notification_enabled_for_alert, MonitoringConfig};
+        let defaults: MonitoringConfig = serde_json::from_str("{}").unwrap();
+        assert!(defaults.notify_failed_builds);
+        assert!(defaults.notify_upstream_newer);
+        assert!(defaults.notify_stale);
+
+        let failed_alert = "2 newly failed build target(s): demo@fedora-44-x86_64";
+        let latest_failed_alert = "The latest project build has failed.";
+        let stale_alert = "Project build activity has become stale (no build in at least 90 days).";
+        let upstream_alert = "New upstream release detected: 2.0 (previously 1.0).";
+
+        let all_on = MonitoringConfig::default();
+        for alert in [
+            failed_alert,
+            latest_failed_alert,
+            stale_alert,
+            upstream_alert,
+        ] {
+            assert!(notification_enabled_for_alert(&all_on, alert));
+        }
+
+        let mut config = MonitoringConfig::default();
+        config.notify_failed_builds = false;
+        assert!(!notification_enabled_for_alert(&config, failed_alert));
+        assert!(!notification_enabled_for_alert(
+            &config,
+            latest_failed_alert
+        ));
+        assert!(notification_enabled_for_alert(&config, stale_alert));
+
+        config.notify_failed_builds = true;
+        config.notify_stale = false;
+        assert!(!notification_enabled_for_alert(&config, stale_alert));
+        assert!(notification_enabled_for_alert(&config, upstream_alert));
+
+        config.notify_upstream_newer = false;
+        assert!(!notification_enabled_for_alert(&config, upstream_alert));
+        // Unknown alert kinds stay enabled rather than being swallowed.
+        assert!(notification_enabled_for_alert(
+            &config,
+            "Something else happened."
+        ));
     }
 
     #[test]

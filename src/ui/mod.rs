@@ -201,24 +201,31 @@ fn launch_scheduled_backup(app: &adw::Application) {
         let result = gtk::gio::spawn_blocking(backups::run_if_due).await;
         match result {
             Ok(Ok(Some(path))) => {
-                let notification = gtk::gio::Notification::new("Copr Hub backup created");
-                notification.set_body(Some(&format!("Saved-project backup: {}", path.display())));
-                app.send_notification(Some("copr-hub-scheduled-backup"), &notification);
+                if backups::load_config().notify_backup_results {
+                    let notification = gtk::gio::Notification::new("Copr Hub backup created");
+                    notification
+                        .set_body(Some(&format!("Saved-project backup: {}", path.display())));
+                    app.send_notification(Some("copr-hub-scheduled-backup"), &notification);
+                }
             }
             Ok(Ok(None)) => {}
             Ok(Err(error)) => {
                 eprintln!("Scheduled saved-project backup failed: {error}");
-                let notification = gtk::gio::Notification::new("Copr Hub backup failed");
-                notification.set_body(Some(scheduled_backup_failure_summary(&error)));
-                app.send_notification(Some("copr-hub-scheduled-backup-error"), &notification);
+                if backups::load_config().notify_backup_results {
+                    let notification = gtk::gio::Notification::new("Copr Hub backup failed");
+                    notification.set_body(Some(scheduled_backup_failure_summary(&error)));
+                    app.send_notification(Some("copr-hub-scheduled-backup-error"), &notification);
+                }
             }
             Err(error) => {
                 eprintln!("Scheduled saved-project backup worker failed: {error:?}");
-                let notification = gtk::gio::Notification::new("Copr Hub backup failed");
-                notification.set_body(Some(
-                    "The backup task could not finish. Reopen Copr Hub and try again.",
-                ));
-                app.send_notification(Some("copr-hub-scheduled-backup-error"), &notification);
+                if backups::load_config().notify_backup_results {
+                    let notification = gtk::gio::Notification::new("Copr Hub backup failed");
+                    notification.set_body(Some(
+                        "The backup task could not finish. Reopen Copr Hub and try again.",
+                    ));
+                    app.send_notification(Some("copr-hub-scheduled-backup-error"), &notification);
+                }
             }
         }
     });
@@ -380,9 +387,13 @@ fn check_saved_projects() -> Vec<(String, String, String)> {
             return Vec::new();
         }
     };
+    let notification_config = monitoring::load_config();
     recorded
         .into_iter()
-        .filter_map(|(owner, name, alerts)| {
+        .filter_map(|(owner, name, mut alerts)| {
+            alerts.retain(|alert| {
+                monitoring::notification_enabled_for_alert(&notification_config, alert)
+            });
             if alerts.is_empty() {
                 return None;
             }

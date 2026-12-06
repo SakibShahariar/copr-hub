@@ -18,12 +18,29 @@ fn with_backup_lock<T>(operation: impl FnOnce() -> T) -> T {
     operation()
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+fn default_notification_enabled() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BackupScheduleConfig {
     #[serde(default)]
     pub enabled: bool,
     #[serde(default)]
     pub last_backup_unix: u64,
+    /// Whether scheduled-backup success/failure sends a desktop notification.
+    #[serde(default = "default_notification_enabled")]
+    pub notify_backup_results: bool,
+}
+
+impl Default for BackupScheduleConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            last_backup_unix: 0,
+            notify_backup_results: true,
+        }
+    }
 }
 
 fn config_path() -> PathBuf {
@@ -72,6 +89,12 @@ pub fn save_config(config: &BackupScheduleConfig) -> Result<(), String> {
 pub fn set_enabled(enabled: bool) -> Result<(), String> {
     let mut config = load_config();
     config.enabled = enabled;
+    save_config(&config)
+}
+
+pub fn set_notify_backup_results(enabled: bool) -> Result<(), String> {
+    let mut config = load_config();
+    config.notify_backup_results = enabled;
     save_config(&config)
 }
 
@@ -190,6 +213,10 @@ mod tests {
     #[test]
     fn scheduling_is_opt_in_and_interval_is_one_day() {
         assert!(!BackupScheduleConfig::default().enabled);
+        assert!(BackupScheduleConfig::default().notify_backup_results);
+        let parsed: BackupScheduleConfig =
+            serde_json::from_str(r#"{"enabled":true,"last_backup_unix":5}"#).unwrap();
+        assert!(parsed.notify_backup_results);
         assert_eq!(BACKUP_INTERVAL_SECS, 86_400);
         assert_eq!(RETAIN_BACKUPS, 7);
     }
