@@ -407,8 +407,9 @@ fn render_repositories(
                             Ok(Err(error)) => {
                                 origin_state.set(RepositoryOriginState::Unavailable);
                                 if let Some(toggle) = toggle_control.borrow().as_ref() { toggle.set_sensitive(false); toggle.set_tooltip_text(Some("Unavailable: refresh repository information or repair DNF permissions first.")); }
-                                origin_row.set_subtitle(&esc(&format!(
-                                    "Could not read recorded DNF install origins: {error}"
+                                origin_row.set_subtitle(&esc(&crate::ui::user_error(
+                                    "Could not read recorded DNF install origins",
+                                    &error,
                                 )));
                                 origin_row.set_tooltip_text(Some(&error));
                                 repair_state.set_visible(
@@ -470,8 +471,9 @@ fn render_repositories(
                                         Ok(Err(error)) => {
                                             origin_state.set(RepositoryOriginState::Unavailable);
                                             if let Some(toggle) = toggle_control.borrow().as_ref() { toggle.set_sensitive(false); toggle.set_tooltip_text(Some("Unavailable: refresh repository information or repair DNF permissions first.")); }
-                                            origin_row.set_subtitle(&esc(&format!(
-                                                "Could not read installed package origins: {error}"
+                                            origin_row.set_subtitle(&esc(&crate::ui::user_error(
+                                                "Could not read installed package origins",
+                                                &error,
                                             )));
                                             repair_state.set_visible(
                                                 system::dnf5_system_state_permission_repair_available(&error),

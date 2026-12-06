@@ -12,6 +12,12 @@ use std::rc::Rc;
 
 type ProjectSearchResponse = Result<Vec<copr::CoprProject>, String>;
 
+/// Log internal diagnostics without exposing paths, command output, or parser details in the UI.
+pub(crate) fn user_error(context: &str, error: impl std::fmt::Display) -> String {
+    eprintln!("Copr Hub: {context}: {error}");
+    format!("{context}. Try again. If this continues, check the application log for details.")
+}
+
 fn clear_legacy_search_cache() {
     let path = gtk::glib::user_cache_dir()
         .join("copr-hub")

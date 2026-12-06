@@ -53,7 +53,7 @@ pub(super) fn refresh_saved_projects(
             }
             Ok(Err(error)) => {
                 show_content(&status, &list, &feedback);
-                feedback.set_text(&format!("Could not load saved projects: {error}"));
+                feedback.set_text(&crate::ui::user_error("Could not load saved projects", &error));
                 add_saved_recovery_action(
                     &parent,
                     &navigation,
@@ -187,11 +187,12 @@ fn render_saved_projects(
                                     .await;
                                 }
                                 Ok(Err(error)) => {
-                                    row.set_subtitle(&esc(&format!("Health check failed: {error}")));
-                                    feedback.set_text(&format!(
-                                        "Could not check {}/{}: {error}",
-                                        name, owner
-                                    ));
+                                    let message = crate::ui::user_error(
+                                        "Could not check this project's health",
+                                        &error,
+                                    );
+                                    row.set_subtitle(&esc(&message));
+                                    feedback.set_text(&format!("Could not check {}/{}.", name, owner));
                                 }
                                 Err(_) => {
                                     row.set_subtitle("Health check failed: background task error.");
@@ -285,7 +286,7 @@ fn add_saved_recovery_action(
                                         backup.display()
                                     ));
                                 }
-                                Ok(Err(error)) => feedback.set_text(&format!("Recovery failed: {error}")),
+                                Ok(Err(error)) => feedback.set_text(&crate::ui::user_error("Saved-project recovery failed", &error)),
                                 Err(_) => feedback.set_text("The saved-project recovery task failed unexpectedly."),
                             }
                         });

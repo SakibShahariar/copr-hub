@@ -156,7 +156,7 @@ fn populate_project_details(
             Ok(Ok(count)) => {
                 downloads_row.set_subtitle(&format!("{count} package download(s) reported by COPR"))
             }
-            Ok(Err(error)) => downloads_row.set_subtitle(&esc(&format!("Unavailable: {error}"))),
+            Ok(Err(error)) => downloads_row.set_subtitle(&esc(&crate::ui::user_error("Project download count is unavailable", &error))),
             Err(_) => downloads_row.set_subtitle("The background download-count lookup failed."),
         }
     });
@@ -230,8 +230,9 @@ fn populate_project_details(
                             "Project removed from saved projects."
                         });
                         if let Err(error) = activity_result {
-                            save_feedback.set_text(&format!(
-                                "Project state changed, but activity history could not be updated: {error}"
+                            save_feedback.set_text(&crate::ui::user_error(
+                                "Project state changed, but activity history could not be updated",
+                                &error,
                             ));
                         }
                     }
@@ -574,7 +575,7 @@ fn populate_project_details(
                                 .set_text(&format!("Could not load build history: {error}"));
                         }
                     } else {
-                        timeline_status.set_text(&format!("Could not load build history: {error}"));
+                        timeline_status.set_text(&crate::ui::user_error("Could not load build history", &error));
                     }
                 }
                 Err(_) => {

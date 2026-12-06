@@ -266,7 +266,7 @@ pub(super) fn build_discover_page(
                 };
                 let summary = match &response {
                     Ok(projects) => format!("{} result(s)", projects.len()),
-                    Err(error) => format!("Failed: {error}"),
+                    Err(error) => crate::ui::user_error("Search failed", &error),
                 };
                 let activity_result = super::record_activity(
                     "Project search".to_string(),
@@ -435,7 +435,7 @@ pub(super) fn build_discover_page(
                         }
                     }
                     Ok(Err(error)) => {
-                        feedback.set_text(&format!("Could not load more results: {error}"));
+                        feedback.set_text(&crate::ui::user_error("Could not load more projects", &error));
                         load_more.set_sensitive(true);
                     }
                     Err(_) => {

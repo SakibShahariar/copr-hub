@@ -267,7 +267,7 @@ pub(super) fn build_installed_page(
                         );
                     }
                     Ok(Err(error)) => {
-                        feedback.set_text(&error);
+                        feedback.set_text(&crate::ui::user_error("Could not repair DNF permissions", &error));
                         repair_permissions.set_sensitive(true);
                         repair_permissions.set_label("Try again");
                     }
@@ -373,8 +373,9 @@ fn refresh_installed_packages(
                 if system::dnf5_system_state_permission_repair_available(&error) {
                     show_content(&status, &list, &feedback);
                     feedback_card.set_visible(true);
-                    feedback.set_text(&format!(
-                        "{error}\n\nCopr Hub can restore the expected DNF5 file permissions. Select Fix DNF permissions to authorize that repair."
+                    feedback.set_text(&crate::ui::user_error(
+                        "Could not inspect DNF5 file permissions. Select Fix DNF permissions to authorize a repair",
+                        &error,
                     ));
                     repair_permissions.set_visible(true);
                 } else {
@@ -518,8 +519,9 @@ fn refresh_installed_package_updates(
                     packages,
                     std::collections::HashMap::new(),
                 );
-                feedback.set_text(&format!(
-                    "Could not check available updates: {error}. Installed packages are still shown."
+                feedback.set_text(&crate::ui::user_error(
+                    "Could not check available updates. Installed packages are still shown",
+                    &error,
                 ));
             }
             Ok((Err(error), _)) => {
@@ -527,8 +529,9 @@ fn refresh_installed_package_updates(
                 if system::dnf5_system_state_permission_repair_available(&error) {
                     show_content(&status, &list, &feedback);
                     feedback_card.set_visible(true);
-                    feedback.set_text(&format!(
-                        "Could not read installed COPR packages: {error}\n\nCopr Hub can restore the expected DNF5 file permissions. Select Fix DNF permissions to authorize that repair."
+                    feedback.set_text(&crate::ui::user_error(
+                        "Could not read installed COPR packages. Select Fix DNF permissions to authorize a repair",
+                        &error,
                     ));
                     repair_permissions.set_visible(true);
                 } else {
@@ -852,7 +855,7 @@ fn show_package_details(
                 required_by_row.set_subtitle(&esc(&required_by_text));
             }
             Ok(Err(error)) => {
-                dependency_status.set_text(&format!("Could not inspect dependencies: {error}"));
+                dependency_status.set_text(&crate::ui::user_error("Could not inspect package dependencies", &error));
                 requirements_row.set_subtitle("Unavailable.");
                 required_by_row.set_subtitle("Unavailable.");
             }

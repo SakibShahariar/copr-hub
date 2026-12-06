@@ -295,7 +295,7 @@ pub(super) fn build_activity_page(
                                         Ok(Ok(count)) => feedback.set_text(&format!(
                                             "Exported {count} activity event(s) to {path_display}."
                                         )),
-                                        Ok(Err(error)) => feedback.set_text(&error),
+                                        Ok(Err(error)) => feedback.set_text(&crate::ui::user_error("Activity export failed", &error)),
                                         Err(_) => feedback.set_text(
                                             "The background activity export failed unexpectedly.",
                                         ),
@@ -374,7 +374,7 @@ pub(super) fn build_activity_page(
                                                 summary.dropped
                                             ));
                                         }
-                                        Ok(Err(error)) => feedback.set_text(&error),
+                                        Ok(Err(error)) => feedback.set_text(&crate::ui::user_error("Activity import failed", &error)),
                                         Err(_) => feedback.set_text(
                                             "The background activity import failed unexpectedly.",
                                         ),
@@ -466,7 +466,7 @@ pub(super) fn build_activity_page(
                                     feedback.set_visible(true);
                                     feedback.set_text("Activity history cleared.");
                                 }
-                                Ok(Err(error)) => feedback.set_text(&error),
+                                Ok(Err(error)) => feedback.set_text(&crate::ui::user_error("Could not clear activity history", &error)),
                                 Err(_) => feedback.set_text(
                                     "The background activity clear failed unexpectedly.",
                                 ),
@@ -585,7 +585,7 @@ fn refresh_activity(
             }
             Ok(Err(error)) => {
                 show_content(&status, &list, &feedback);
-                feedback.set_text(&error);
+                feedback.set_text(&crate::ui::user_error("Could not load activity history", &error));
                 add_activity_recovery_action(
                     &status,
                     &list,
@@ -676,7 +676,7 @@ fn add_activity_recovery_action(
                                         backup.display()
                                     ));
                                 }
-                                Ok(Err(error)) => feedback.set_text(&format!("Recovery failed: {error}")),
+                                Ok(Err(error)) => feedback.set_text(&crate::ui::user_error("Activity-history recovery failed", &error)),
                                 Err(_) => feedback.set_text("The activity-history recovery task failed unexpectedly."),
                             }
                         });
