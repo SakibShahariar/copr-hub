@@ -1,7 +1,11 @@
 use super::project_details::show_project_details;
 use super::*;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 
 const MAX_RESULTS: usize = 300;
+const MAX_DOWNLOAD_LOOKUPS: usize = 100;
 
 pub(super) fn build_discover_page(
     _parent: &adw::ApplicationWindow,
@@ -51,7 +55,7 @@ pub(super) fn build_discover_page(
 
     let sort_row = adw::ActionRow::builder()
         .title("Sort results")
-        .subtitle("Most relevant and Newest first search COPR again")
+        .subtitle("Most downloaded checks up to 100 projects")
         .build();
     let sort = gtk::DropDown::from_strings(&[
         "Most relevant",
@@ -59,6 +63,7 @@ pub(super) fn build_discover_page(
         "Project name",
         "Owner",
         "Newest first",
+        "Most downloaded",
     ]);
     sort.set_tooltip_text(Some("Sort the current search results"));
     sort_row.add_suffix(&sort);
@@ -110,6 +115,7 @@ pub(super) fn build_discover_page(
     results.set_selection_mode(gtk::SelectionMode::None);
     results.add_css_class("boxed-list");
     results.set_visible(false);
+    let download_counts: Rc<RefCell<HashMap<String, u64>>> = Rc::new(RefCell::new(HashMap::new()));
     let filter_query = Rc::new(RefCell::new(String::new()));
     results.set_filter_func({
         let query = filter_query.clone();
@@ -151,6 +157,7 @@ pub(super) fn build_discover_page(
         let has_more = has_more.clone();
         let load_more = load_more.clone();
         let sort = sort.clone();
+        let download_counts = download_counts.clone();
         move || {
             let query = search.text().trim().to_string();
             if query.is_empty() {
@@ -174,7 +181,13 @@ pub(super) fn build_discover_page(
 
             feedback.set_text("Searching COPR…");
             status.set_title("Searching COPR…");
-            status.set_description(Some("Fetching projects from the COPR catalogue."));
+            status.set_description(Some(
+                if sort.selected() == 5 {
+                    "Checking reported downloads for up to 100 matching projects; this can take a moment."
+                } else {
+                    "Fetching projects from the COPR catalogue."
+                },
+            ));
             activity_warning.set_visible(false);
             clear_list_box(&results);
             *latest_response.borrow_mut() = None;
@@ -200,13 +213,34 @@ pub(super) fn build_discover_page(
             let has_more = has_more.clone();
             let load_more = load_more.clone();
             let sort = sort.clone();
-            let newest_first = sort.selected() == 4;
+            let download_counts = download_counts.clone();
+            let sort_order = sort.selected();
+            let newest_first = sort_order == 4;
+            let most_downloaded = sort_order == 5;
+            let known_counts = download_counts.borrow().clone();
             gtk::glib::MainContext::default().spawn_local(async move {
                 let response = gtk::gio::spawn_blocking(move || {
-                    if newest_first {
+                    if most_downloaded {
+                        fetch_most_downloaded_projects(&query).map(
+                            |(projects, next_offset, has_more)| {
+                                let candidate_count = projects.len().min(MAX_DOWNLOAD_LOOKUPS);
+                                let missing: Vec<copr::CoprProject> = projects[..candidate_count]
+                                    .iter()
+                                    .filter(|project| {
+                                        !known_counts.contains_key(&download_key(project))
+                                    })
+                                    .cloned()
+                                    .collect();
+                                let counts = fetch_download_counts(&missing);
+                                (projects, next_offset, has_more, counts)
+                            },
+                        )
+                    } else if newest_first {
                         copr::search_projects_page_ordered(&query, 0, true)
+                            .map(|page| (page.projects, page.next_offset, page.has_more, HashMap::new()))
                     } else {
                         copr::search_projects_page(&query, 0)
+                            .map(|page| (page.projects, page.next_offset, page.has_more, HashMap::new()))
                     }
                 })
                 .await;
@@ -218,12 +252,13 @@ pub(super) fn build_discover_page(
                     Err(_) => Err("The background search task failed unexpectedly.".to_string()),
                 };
                 let response: ProjectSearchResponse = match page {
-                    Ok(page) => {
-                        *next_offset.borrow_mut() = page.next_offset;
-                        *has_more.borrow_mut() = page.has_more;
-                        load_more.set_visible(page.has_more);
-                        load_more.set_sensitive(page.has_more);
-                        Ok(page.projects)
+                    Ok((projects, page_next_offset, page_has_more, counts)) => {
+                        download_counts.borrow_mut().extend(counts);
+                        *next_offset.borrow_mut() = page_next_offset;
+                        *has_more.borrow_mut() = page_has_more;
+                        load_more.set_visible(page_has_more);
+                        load_more.set_sensitive(page_has_more);
+                        Ok(projects)
                     }
                     Err(error) => {
                         load_more.set_visible(false);
@@ -243,11 +278,15 @@ pub(super) fn build_discover_page(
                 if response.is_ok() {
                     *latest_response.borrow_mut() = Some(response.clone());
                 }
+                let counts_snapshot = download_counts.borrow().clone();
                 render_projects(
-                    &navigation,
-                    &results,
-                    &status,
-                    &feedback,
+                    &ResultsView {
+                        navigation: &navigation,
+                        list: &results,
+                        status: &status,
+                        feedback: &feedback,
+                        counts: &counts_snapshot,
+                    },
                     response,
                     &activity_query,
                     sort.selected(),
@@ -273,6 +312,7 @@ pub(super) fn build_discover_page(
     });
 
     load_more.connect_clicked({
+        let download_counts = download_counts.clone();
         let navigation = navigation.clone();
         let results = results.clone();
         let feedback = feedback.clone();
@@ -296,6 +336,7 @@ pub(super) fn build_discover_page(
             feedback.set_text(&format!("Loading more results after {offset}…"));
             progress.set_visible(true);
 
+            let download_counts = download_counts.clone();
             let navigation = navigation.clone();
             let results = results.clone();
             let feedback = feedback.clone();
@@ -353,12 +394,34 @@ pub(super) fn build_discover_page(
                                     "Showing the first {MAX_RESULTS} results. Refine your search to narrow them down."
                                 ));
                             } else {
+                                if sort_order == 5 {
+                                    let missing: Vec<copr::CoprProject> = appended
+                                        .iter()
+                                        .map(|(_, project)| project.clone())
+                                        .filter(|project| {
+                                            !download_counts
+                                                .borrow()
+                                                .contains_key(&download_key(project))
+                                        })
+                                        .collect();
+                                    if !missing.is_empty() {
+                                        if let Ok(counts) = gtk::gio::spawn_blocking(move || {
+                                            fetch_download_counts(&missing)
+                                        })
+                                        .await
+                                        {
+                                            download_counts.borrow_mut().extend(counts);
+                                        }
+                                    }
+                                }
+                                let counts_snapshot = download_counts.borrow().clone();
                                 append_project_rows(
                                     &results,
                                     &navigation,
                                     &appended,
                                     &query_text,
                                     sort_order,
+                                    &counts_snapshot,
                                 );
                                 feedback.set_text(&format!(
                                     "Found {} project(s). Select one for details.",
@@ -387,6 +450,7 @@ pub(super) fn build_discover_page(
 
     sort.connect_selected_notify({
         let perform_search = perform_search.clone();
+        let download_counts = download_counts.clone();
         let navigation = navigation.clone();
         let results = results.clone();
         let status = status.clone();
@@ -395,18 +459,22 @@ pub(super) fn build_discover_page(
         let search = search.clone();
         let sort = sort.clone();
         move |_| {
-            if sort.selected() == 4 {
-                // "Newest first" is resolved by COPR, so refresh the query
-                // instead of reordering cached rows locally.
+            if sort.selected() == 4 || sort.selected() == 5 {
+                // These orderings are resolved by COPR/download totals, so
+                // refresh the query instead of only reordering cached rows.
                 perform_search();
                 return;
             }
             if let Some(response) = latest_response.borrow().clone() {
+                let counts_snapshot = download_counts.borrow().clone();
                 render_projects(
-                    &navigation,
-                    &results,
-                    &status,
-                    &feedback,
+                    &ResultsView {
+                        navigation: &navigation,
+                        list: &results,
+                        status: &status,
+                        feedback: &feedback,
+                        counts: &counts_snapshot,
+                    },
                     response,
                     search.text().trim(),
                     sort.selected(),
@@ -541,11 +609,60 @@ fn rank_projects(projects: &mut [copr::CoprProject], query: &str) {
     projects.sort_by_key(|project| project_relevance(project, query));
 }
 
+fn download_key(project: &copr::CoprProject) -> String {
+    format!("{}/{}", project.owner, project.name)
+}
+
+fn fetch_most_downloaded_projects(
+    query: &str,
+) -> Result<(Vec<copr::CoprProject>, usize, bool), String> {
+    let mut projects = Vec::new();
+    let mut offset = 0;
+    let mut has_more = false;
+    // Four pages of 25 gives the download ranking a 100-project candidate pool.
+    for _ in 0..4 {
+        let page = copr::search_projects_page(query, offset)?;
+        offset = page.next_offset;
+        has_more = page.has_more;
+        copr::append_unique_projects(&mut projects, page.projects);
+        if !has_more {
+            break;
+        }
+    }
+    Ok((projects, offset, has_more))
+}
+
+fn fetch_download_counts(projects: &[copr::CoprProject]) -> HashMap<String, u64> {
+    const WORKERS: usize = 4;
+    let next = AtomicUsize::new(0);
+    let results = Mutex::new(HashMap::new());
+    std::thread::scope(|scope| {
+        for _ in 0..WORKERS.min(projects.len()) {
+            let next = &next;
+            let results = &results;
+            scope.spawn(move || loop {
+                let index = next.fetch_add(1, Ordering::Relaxed);
+                let Some(project) = projects.get(index) else {
+                    break;
+                };
+                if let Ok(count) = copr::fetch_project_download_count(&project.owner, &project.name)
+                {
+                    if let Ok(mut results) = results.lock() {
+                        results.insert(download_key(project), count);
+                    }
+                }
+            });
+        }
+    });
+    results.into_inner().unwrap_or_default()
+}
+
 fn result_sort_name(
     project: &copr::CoprProject,
     query: &str,
     sort_order: u32,
     index: usize,
+    counts: &HashMap<String, u64>,
 ) -> String {
     match sort_order {
         0 => {
@@ -554,6 +671,15 @@ fn result_sort_name(
         }
         2 => format!("00-{}-{:05}", project.name.to_ascii_lowercase(), index),
         3 => format!("00-{}-{:05}", project.owner.to_ascii_lowercase(), index),
+        5 => format!(
+            "00-{:020}-{:05}",
+            u64::MAX
+                - counts
+                    .get(&download_key(project))
+                    .copied()
+                    .unwrap_or_default(),
+            index
+        ),
         _ => format!("00-{:08}-{:05}", index, index),
     }
 }
@@ -562,6 +688,7 @@ fn create_project_row(
     navigation: &adw::NavigationView,
     project: &copr::CoprProject,
     sort_name: String,
+    counts: &HashMap<String, u64>,
 ) -> adw::ActionRow {
     let subtitle = compact_description(
         project
@@ -589,6 +716,11 @@ fn create_project_row(
         project.description.as_deref().unwrap_or("")
     ));
     row.add_prefix(&gtk::Image::from_icon_name("package-x-generic-symbolic"));
+    if let Some(count) = counts.get(&download_key(project)) {
+        let badge = gtk::Label::new(Some(&format!("{count} downloads")));
+        badge.add_css_class("dim-label");
+        row.add_suffix(&badge);
+    }
     let owner = gtk::Label::new(Some(&format!("@{}", project.owner)));
     owner.add_css_class("dim-label");
     row.add_suffix(&owner);
@@ -605,10 +737,11 @@ fn append_project_rows(
     projects: &[(usize, copr::CoprProject)],
     query: &str,
     sort_order: u32,
+    counts: &HashMap<String, u64>,
 ) {
     for (index, project) in projects {
-        let sort_name = result_sort_name(project, query, sort_order, *index);
-        let row = create_project_row(navigation, project, sort_name.clone());
+        let sort_name = result_sort_name(project, query, sort_order, *index, counts);
+        let row = create_project_row(navigation, project, sort_name.clone(), counts);
         let mut position = 0;
         while let Some(child) = list.row_at_index(position) {
             let existing = child.widget_name();
@@ -622,15 +755,25 @@ fn append_project_rows(
     }
 }
 
+struct ResultsView<'a> {
+    navigation: &'a adw::NavigationView,
+    list: &'a gtk::ListBox,
+    status: &'a adw::StatusPage,
+    feedback: &'a gtk::Label,
+    counts: &'a HashMap<String, u64>,
+}
+
 fn render_projects(
-    navigation: &adw::NavigationView,
-    list: &gtk::ListBox,
-    status: &adw::StatusPage,
-    feedback: &gtk::Label,
+    view: &ResultsView<'_>,
     response: Result<Vec<copr::CoprProject>, String>,
     query: &str,
     sort_order: u32,
 ) {
+    let navigation = view.navigation;
+    let list = view.list;
+    let status = view.status;
+    let feedback = view.feedback;
+    let counts = view.counts;
     match response {
         Ok(projects) if projects.is_empty() => {
             clear_list_box(list);
@@ -649,15 +792,22 @@ fn render_projects(
             let mut indexed: Vec<(usize, copr::CoprProject)> =
                 projects.into_iter().enumerate().collect();
             indexed.sort_by_key(|(index, project)| {
-                result_sort_name(project, query, sort_order, *index)
+                result_sort_name(project, query, sort_order, *index, counts)
             });
-            feedback.set_text(&format!(
-                "Found {} project(s). Select one for details.",
-                indexed.len()
-            ));
+            feedback.set_text(&if sort_order == 5 {
+                format!(
+                    "Ranked {} project(s) by reported downloads. Select one for details.",
+                    indexed.len()
+                )
+            } else {
+                format!(
+                    "Found {} project(s). Select one for details.",
+                    indexed.len()
+                )
+            });
             for (index, project) in &indexed {
-                let sort_name = result_sort_name(project, query, sort_order, *index);
-                list.append(&create_project_row(navigation, project, sort_name));
+                let sort_name = result_sort_name(project, query, sort_order, *index, counts);
+                list.append(&create_project_row(navigation, project, sort_name, counts));
             }
         }
         Err(error) => {
@@ -796,19 +946,29 @@ mod tests {
 
     #[test]
     fn result_sort_keys_match_the_selected_mode() {
+        let empty_counts = HashMap::new();
         let alpha = project("alpha", "bob", "First");
         let beta = project("beta", "alice", "Second");
         assert!(
-            result_sort_name(&alpha, "", 2, 0) < result_sort_name(&beta, "", 2, 1),
+            result_sort_name(&alpha, "", 2, 0, &empty_counts)
+                < result_sort_name(&beta, "", 2, 1, &empty_counts),
             "project-name sort"
         );
         assert!(
-            result_sort_name(&beta, "", 3, 0) < result_sort_name(&alpha, "", 3, 1),
+            result_sort_name(&beta, "", 3, 0, &empty_counts)
+                < result_sort_name(&alpha, "", 3, 1, &empty_counts),
             "owner sort"
         );
         assert!(
-            result_sort_name(&alpha, "", 1, 0) < result_sort_name(&beta, "", 1, 1),
+            result_sort_name(&alpha, "", 1, 0, &empty_counts)
+                < result_sort_name(&beta, "", 1, 1, &empty_counts),
             "COPR order"
+        );
+        let counts = HashMap::from([(download_key(&alpha), 10), (download_key(&beta), 100)]);
+        assert!(
+            result_sort_name(&beta, "", 5, 0, &counts)
+                < result_sort_name(&alpha, "", 5, 1, &counts),
+            "most downloaded"
         );
     }
 }
