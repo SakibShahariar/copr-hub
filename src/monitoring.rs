@@ -432,8 +432,8 @@ fn update_observation(
     let key = project_key(project);
     let previous = state.projects.get(&key).cloned();
     let mut current = current_state(monitor, config.freshness_threshold_days);
-    current.upstream_comparison_unavailable = upstream_lookup_failed
-        || release.is_some_and(|release| release.stale_cache);
+    current.upstream_comparison_unavailable =
+        upstream_lookup_failed || release.is_some_and(|release| release.stale_cache);
     if let Some(release) = release.filter(|release| !release.stale_cache) {
         current.upstream_version = Some(release.version.clone());
     } else if let Some(previous) = previous.as_ref() {
@@ -707,9 +707,7 @@ mod tests {
             latest_build: None,
         };
         let mut persisted = PersistedMonitoringState::default();
-        persisted
-            .projects
-            .insert(project_key(&project), state());
+        persisted.projects.insert(project_key(&project), state());
         let stale_release = upstream::UpstreamRelease {
             version: "2.0.0".into(),
             name: "2.0.0".into(),
