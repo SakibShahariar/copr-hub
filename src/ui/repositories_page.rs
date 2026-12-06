@@ -401,6 +401,7 @@ fn render_repositories(
                             }
                             Ok(Ok(packages)) => {
                                 origin_state.set(RepositoryOriginState::Available);
+                                if let Some(toggle) = toggle_control.borrow().as_ref() { toggle.set_sensitive(true); toggle.set_tooltip_text(None); }
                                 set_installed_origin_summary(&origin_row, &packages);
                             }
                             Ok(Err(error)) => {
@@ -416,6 +417,7 @@ fn render_repositories(
                             }
                             Err(_) => {
                                 origin_state.set(RepositoryOriginState::Unavailable);
+                                if let Some(toggle) = toggle_control.borrow().as_ref() { toggle.set_sensitive(false); toggle.set_tooltip_text(Some("Unavailable: refresh repository information or repair DNF permissions first.")); }
                                 origin_row.set_subtitle("Recorded DNF install origins unavailable");
                                 origin_row
                                     .set_tooltip_text(Some("The background DNF query failed."));
@@ -429,6 +431,7 @@ fn render_repositories(
                     let origin_row = origin_row.clone();
                     let repair_state = repair_state.clone();
                     let origin_state = origin_state.clone();
+                    let toggle_control = toggle_control.clone();
                     move |button| {
                         origin_state.set(RepositoryOriginState::Loading);
                         if let Some(toggle) = toggle_control.borrow().as_ref() { toggle.set_sensitive(false); toggle.set_tooltip_text(Some("Waiting for installed package-origin information.")); }
@@ -441,6 +444,7 @@ fn render_repositories(
                         let origin_row = origin_row.clone();
                         let repair_state = repair_state.clone();
                         let origin_state = origin_state.clone();
+                        let toggle_control = toggle_control.clone();
                         gtk::glib::MainContext::default().spawn_local(async move {
                             match gtk::gio::spawn_blocking(
                                 system::repair_dnf5_system_state_permissions,
@@ -457,6 +461,7 @@ fn render_repositories(
                                     {
                                         Ok(Ok(packages)) => {
                                             origin_state.set(RepositoryOriginState::Available);
+                                            if let Some(toggle) = toggle_control.borrow().as_ref() { toggle.set_sensitive(true); toggle.set_tooltip_text(None); }
                                             set_installed_origin_summary(&origin_row, &packages);
                                             repair_state.set_visible(false);
                                             repair_state.set_label("Fix DNF permissions");
@@ -464,6 +469,7 @@ fn render_repositories(
                                         }
                                         Ok(Err(error)) => {
                                             origin_state.set(RepositoryOriginState::Unavailable);
+                                            if let Some(toggle) = toggle_control.borrow().as_ref() { toggle.set_sensitive(false); toggle.set_tooltip_text(Some("Unavailable: refresh repository information or repair DNF permissions first.")); }
                                             origin_row.set_subtitle(&esc(&format!(
                                                 "Could not read installed package origins: {error}"
                                             )));
@@ -475,6 +481,7 @@ fn render_repositories(
                                         }
                                         Err(_) => {
                                             origin_state.set(RepositoryOriginState::Unavailable);
+                                            if let Some(toggle) = toggle_control.borrow().as_ref() { toggle.set_sensitive(false); toggle.set_tooltip_text(Some("Unavailable: refresh repository information or repair DNF permissions first.")); }
                                             origin_row.set_subtitle(
                                                 "The background DNF query failed unexpectedly.",
                                             );
@@ -485,12 +492,14 @@ fn render_repositories(
                                 }
                                 Ok(Err(error)) => {
                                     origin_state.set(RepositoryOriginState::Unavailable);
+                                    if let Some(toggle) = toggle_control.borrow().as_ref() { toggle.set_sensitive(false); toggle.set_tooltip_text(Some("Unavailable: refresh repository information or repair DNF permissions first.")); }
                                     origin_row.set_subtitle(&esc(&error));
                                     repair_state.set_label("Try again");
                                     repair_state.set_sensitive(true);
                                 }
                                 Err(_) => {
                                     origin_state.set(RepositoryOriginState::Unavailable);
+                                    if let Some(toggle) = toggle_control.borrow().as_ref() { toggle.set_sensitive(false); toggle.set_tooltip_text(Some("Unavailable: refresh repository information or repair DNF permissions first.")); }
                                     origin_row.set_subtitle(
                                         "The DNF5 permission repair failed unexpectedly.",
                                     );
