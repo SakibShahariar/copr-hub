@@ -192,7 +192,7 @@ pub(super) fn load_upstream_release(context: UpstreamRefreshContext) {
         let homepage_for_comparison = Some(homepage.clone());
         let matrix = matrix.clone();
         let last_checked = last_checked.clone();
-        let project_data = project_for_snapshot.clone();
+        let project_data = project_data.clone();
         let snapshot_state = snapshot_state.clone();
         gtk::glib::MainContext::default().spawn_local(async move {
             let response =
