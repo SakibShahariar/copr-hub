@@ -302,8 +302,9 @@ pub(super) fn render_project_monitor(
             }
         }
         Err(error) => {
-            status.set_text(&format!(
-                "Could not load project build information. Try again or check the application log for details."
+            status.set_text(&crate::ui::user_error(
+                "Could not load project build information",
+                &error,
             ));
             let unavailable = gtk::Label::new(Some(
                 "Build-target matrix unavailable because project data could not be loaded.",
@@ -549,8 +550,9 @@ pub(crate) fn confirm_package_operation<F: Fn() + Clone + 'static>(
                             .await
                             {
                                 Ok(()) => feedback.set_text(&format!("Package {action_past} successfully.")),
-                                Err(error) => feedback.set_text(&format!(
-                                    "Package {action_past} successfully, but activity history could not be saved. Check the application log for details."
+                                Err(error) => feedback.set_text(&crate::ui::user_error(
+                                    &format!("Package {action_past} successfully, but activity history could not be saved"),
+                                    &error,
                                 )),
                             }
                             on_success();

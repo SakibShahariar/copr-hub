@@ -665,8 +665,9 @@ pub(super) fn build_saved_page(
                                                                 "Imported {added} new project(s); existing saved projects were preserved."
                                                             ));
                                                         }
-                                                        Ok(Err(error)) => feedback.set_text(&format!(
-                                                            "Import failed. Check the application log for details."
+                                                        Ok(Err(error)) => feedback.set_text(&crate::ui::user_error(
+                                                            "Saved-project import failed",
+                                                            &error,
                                                         )),
                                                         Err(_) => feedback.set_text(
                                                             "The background import task failed unexpectedly.",
