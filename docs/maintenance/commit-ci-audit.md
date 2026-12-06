@@ -599,3 +599,26 @@ The 23 commits after the previous checkpoint through e3425fb were checked agains
 - 52d31962 and 11467644 failed formatting around the extracted module imports; db3004d6 corrected the import ordering but exposed a visibility error for the re-exported package-operation helper. fae3b739 retained that error while adjusting backup locking; b5fe07b3 widened the helper's internal visibility and passed CI.
 - cf73a3a4 and 0f79322d failed only the formatting check due to an extra blank line before the new repository-diagnostic tests. b701bd80 corrected it and passed the full CI workflow.
 - e3425fbe passed the full CI workflow after extracting saved-project list rendering. CodeQL for e3425fbe was still running when this ledger was updated; run #47654203936 is pending and is not recorded as green.
+
+
+## Follow-up commits after e3425fb
+
+| Commit SHA | Subject | CI result / workflow run |
+|---|---|---|
+| 999a29a5 | docs: reconcile audit triage and CI ledger | green (#47654430403) |
+| a44e1bb7 | docs: correct CI ledger catch-up count | green (#47654466572) |
+| 6d14943b | fix(backups): retain corrupt-config warning across early reads | red (#47654533232) |
+| 573f3f49 | fix(discover): explain unavailable download counts in ranking | red (#47654637693) |
+| 4070c76a | style: format backup notice lock access | red (#47654694961) |
+| 7c9ba578 | fix(repositories): deduplicate and clarify scan diagnostics | red (#47654777570) |
+| 6249addb | fix(backups): specify config-save result error type | green (#47654824747) |
+| e91ed0ac | fix(backups): rediscover preserved settings after restart | red (#47654914743) |
+| d9eda4cf | fix(backups): preserve settings that cannot be read | red (#47654959202) |
+| bd46dc26 | style: format backup config notice regression test | green (#47655022994) |
+
+### Red-run diagnosis and follow-up
+
+- 6d14943b and 573f3f49 failed formatting because rustfmt wanted the backup-notice lock expression on one line. 4070c76a applied that formatting, but its CI run then exposed an ambiguous Result error type in the backup timestamp update closure.
+- 7c9ba578 inherited the same E0282 compile error because it was committed before the correction. 6249addb added the explicit Result<(), String> type and passed the full CI workflow.
+- e91ed0ac and d9eda4cf failed formatting because of an extra blank line before the backup-config persistence test module. bd46dc26 corrected it and passed formatting, tests, compilation, and Clippy.
+- CodeQL for bd46dc26 was still running at ledger update time (#47655023088); it remains pending, not green.
