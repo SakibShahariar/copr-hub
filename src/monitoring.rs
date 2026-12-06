@@ -858,8 +858,10 @@ mod tests {
             assert!(notification_enabled_for_alert(&all_on, alert));
         }
 
-        let mut config = MonitoringConfig::default();
-        config.notify_failed_builds = false;
+        let config = MonitoringConfig {
+            notify_failed_builds: false,
+            ..MonitoringConfig::default()
+        };
         assert!(!notification_enabled_for_alert(&config, failed_alert));
         assert!(!notification_enabled_for_alert(
             &config,
@@ -867,12 +869,17 @@ mod tests {
         ));
         assert!(notification_enabled_for_alert(&config, stale_alert));
 
-        config.notify_failed_builds = true;
-        config.notify_stale = false;
+        let config = MonitoringConfig {
+            notify_stale: false,
+            ..MonitoringConfig::default()
+        };
         assert!(!notification_enabled_for_alert(&config, stale_alert));
         assert!(notification_enabled_for_alert(&config, upstream_alert));
 
-        config.notify_upstream_newer = false;
+        let config = MonitoringConfig {
+            notify_upstream_newer: false,
+            ..MonitoringConfig::default()
+        };
         assert!(!notification_enabled_for_alert(&config, upstream_alert));
         // Unknown alert kinds stay enabled rather than being swallowed.
         assert!(notification_enabled_for_alert(
