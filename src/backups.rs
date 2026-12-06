@@ -349,7 +349,6 @@ mod tests {
     }
 }
 
-
 #[cfg(test)]
 mod backup_config_notice_tests {
     use super::*;
