@@ -3,8 +3,8 @@ use super::*;
 mod logic;
 mod monitor;
 
-use monitor::{render_build_history, render_project_monitor};
 pub(super) use monitor::confirm_package_operation;
+use monitor::{render_build_history, render_project_monitor};
 
 use logic::{format_build_timestamp, update_release_notes_link};
 pub(super) use logic::{is_web_url, package_matches_filter, update_intelligence_summary};
@@ -920,4 +920,3 @@ fn populate_project_details(
         });
     }
 }
-
