@@ -19,7 +19,7 @@ pub(super) fn append_project_sections(content: &gtk::Box) -> ProjectSections {
         .build();
     section_title.add_css_class("title-3");
     content.append(&section_title);
-    
+
     let status = gtk::Label::builder()
         .label("Loading COPR build information…")
         .xalign(0.0)
@@ -27,7 +27,7 @@ pub(super) fn append_project_sections(content: &gtk::Box) -> ProjectSections {
         .build();
     status.add_css_class("dim-label");
     content.append(&status);
-    
+
     let compatibility_status = gtk::Label::builder()
         .label("Fedora compatibility: waiting for COPR build targets…")
         .xalign(0.0)
@@ -35,7 +35,7 @@ pub(super) fn append_project_sections(content: &gtk::Box) -> ProjectSections {
         .build();
     compatibility_status.add_css_class("dim-label");
     content.append(&compatibility_status);
-    
+
     let intelligence = gtk::Label::builder()
         .label("Update intelligence will appear when COPR build data and upstream release metadata are available.")
         .xalign(0.0)
@@ -45,7 +45,7 @@ pub(super) fn append_project_sections(content: &gtk::Box) -> ProjectSections {
     intelligence.add_css_class("card");
     intelligence.add_css_class("caption");
     content.append(&intelligence);
-    
+
     let upstream_status = gtk::Label::builder()
         .label("Checking for a latest upstream release when the project homepage points to GitHub or GitLab…")
         .xalign(0.0)
@@ -54,12 +54,12 @@ pub(super) fn append_project_sections(content: &gtk::Box) -> ProjectSections {
         .build();
     upstream_status.add_css_class("dim-label");
     content.append(&upstream_status);
-    
+
     let release_notes = gtk::LinkButton::with_label("https://example.invalid/", "Release notes");
     release_notes.set_halign(gtk::Align::Center);
     release_notes.set_visible(false);
     content.append(&release_notes);
-    
+
     let package_filter_mode = gtk::DropDown::from_strings(&[
         "All packages",
         "Upstream updates",
@@ -68,13 +68,13 @@ pub(super) fn append_project_sections(content: &gtk::Box) -> ProjectSections {
     ]);
     package_filter_mode.set_tooltip_text(Some("Show packages by update or build status"));
     content.append(&package_filter_mode);
-    
+
     let package_filter = gtk::SearchEntry::builder()
         .placeholder_text("Search packages, versions, targets, or build states")
         .tooltip_text("Filter the loaded package list locally")
         .build();
     content.append(&package_filter);
-    
+
     let packages = gtk::ListBox::new();
     packages.set_selection_mode(gtk::SelectionMode::None);
     packages.add_css_class("boxed-list");
@@ -98,14 +98,14 @@ pub(super) fn append_project_sections(content: &gtk::Box) -> ProjectSections {
         move |_| packages.invalidate_filter()
     });
     content.append(&packages);
-    
+
     let matrix_title = gtk::Label::builder()
         .label("Build-target matrix")
         .xalign(0.0)
         .build();
     matrix_title.add_css_class("title-3");
     content.append(&matrix_title);
-    
+
     let matrix_note = gtk::Label::builder()
         .label("Each cell shows the status COPR reports for a package and target. A dash means COPR did not report that package/target combination.")
         .xalign(0.0)
@@ -113,7 +113,7 @@ pub(super) fn append_project_sections(content: &gtk::Box) -> ProjectSections {
         .build();
     matrix_note.add_css_class("dim-label");
     content.append(&matrix_note);
-    
+
     let matrix = gtk::Grid::builder()
         .column_spacing(12)
         .row_spacing(8)
@@ -127,14 +127,14 @@ pub(super) fn append_project_sections(content: &gtk::Box) -> ProjectSections {
         .build();
     matrix_scroll.add_css_class("card");
     content.append(&matrix_scroll);
-    
+
     let timeline_title = gtk::Label::builder()
         .label("Recent build timeline")
         .xalign(0.0)
         .build();
     timeline_title.add_css_class("title-3");
     content.append(&timeline_title);
-    
+
     let timeline_status = gtk::Label::builder()
         .label("Loading recent COPR build history…")
         .xalign(0.0)
@@ -142,12 +142,11 @@ pub(super) fn append_project_sections(content: &gtk::Box) -> ProjectSections {
         .build();
     timeline_status.add_css_class("dim-label");
     content.append(&timeline_status);
-    
+
     let timeline = gtk::ListBox::new();
     timeline.set_selection_mode(gtk::SelectionMode::None);
     timeline.add_css_class("boxed-list");
     content.append(&timeline);
-    
 
     ProjectSections {
         status,
