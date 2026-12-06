@@ -63,7 +63,11 @@ fn read_bounded(mut reader: impl Read, limit: usize) -> std::io::Result<Vec<u8>>
         output.extend_from_slice(&buffer[..count.min(remaining)]);
         truncated |= count > remaining;
     }
-    if truncated { output.extend_from_slice(format!("\n[command output truncated after {limit} bytes]\n").as_bytes()); }
+    if truncated {
+        output.extend_from_slice(
+            format!("\n[command output truncated after {limit} bytes]\n").as_bytes(),
+        );
+    }
     Ok(output)
 }
 

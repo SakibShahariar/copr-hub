@@ -798,6 +798,7 @@ fn icon_request_client(url: &reqwest::Url) -> Result<reqwest::blocking::Client, 
         .user_agent(concat!("Copr-Hub/", env!("CARGO_PKG_VERSION")))
         .timeout(REQUEST_TIMEOUT)
         .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
         .resolve(host, address)
         .build()
         .map_err(|error| format!("Could not prepare the project icon client: {error}"))
