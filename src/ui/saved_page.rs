@@ -77,8 +77,10 @@ fn notification_row(
                         applying.set(true);
                         revert_toggle.set_active(!enabled);
                         applying.set(false);
-                        feedback
-                            .set_text(&crate::ui::user_error("Could not save notification preference", &error));
+                        feedback.set_text(&crate::ui::user_error(
+                            "Could not save notification preference",
+                            &error,
+                        ));
                     }
                     Err(_) => {
                         applying.set(true);
@@ -118,7 +120,10 @@ fn run_export(
             Ok(Ok(favorites::ExportOutcome::AlreadyExists)) => {
                 confirm_export_overwrite(&parent, path, &button, &feedback)
             }
-            Ok(Err(error)) => feedback.set_text(&crate::ui::user_error("Saved-project export failed", &error)),
+            Ok(Err(error)) => feedback.set_text(&crate::ui::user_error(
+                "Saved-project export failed",
+                &error,
+            )),
             Err(_) => feedback.set_text("The background export task failed unexpectedly."),
         }
     });

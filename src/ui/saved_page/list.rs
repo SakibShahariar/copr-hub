@@ -53,7 +53,10 @@ pub(super) fn refresh_saved_projects(
             }
             Ok(Err(error)) => {
                 show_content(&status, &list, &feedback);
-                feedback.set_text(&crate::ui::user_error("Could not load saved projects", &error));
+                feedback.set_text(&crate::ui::user_error(
+                    "Could not load saved projects",
+                    &error,
+                ));
                 add_saved_recovery_action(
                     &parent,
                     &navigation,

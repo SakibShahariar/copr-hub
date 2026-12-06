@@ -267,7 +267,10 @@ pub(super) fn build_installed_page(
                         );
                     }
                     Ok(Err(error)) => {
-                        feedback.set_text(&crate::ui::user_error("Could not repair DNF permissions", &error));
+                        feedback.set_text(&crate::ui::user_error(
+                            "Could not repair DNF permissions",
+                            &error,
+                        ));
                         repair_permissions.set_sensitive(true);
                         repair_permissions.set_label("Try again");
                     }
@@ -855,7 +858,10 @@ fn show_package_details(
                 required_by_row.set_subtitle(&esc(&required_by_text));
             }
             Ok(Err(error)) => {
-                dependency_status.set_text(&crate::ui::user_error("Could not inspect package dependencies", &error));
+                dependency_status.set_text(&crate::ui::user_error(
+                    "Could not inspect package dependencies",
+                    &error,
+                ));
                 requirements_row.set_subtitle("Unavailable.");
                 required_by_row.set_subtitle("Unavailable.");
             }

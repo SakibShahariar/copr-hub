@@ -156,7 +156,10 @@ fn populate_project_details(
             Ok(Ok(count)) => {
                 downloads_row.set_subtitle(&format!("{count} package download(s) reported by COPR"))
             }
-            Ok(Err(error)) => downloads_row.set_subtitle(&esc(&crate::ui::user_error("Project download count is unavailable", &error))),
+            Ok(Err(error)) => downloads_row.set_subtitle(&esc(&crate::ui::user_error(
+                "Project download count is unavailable",
+                &error,
+            ))),
             Err(_) => downloads_row.set_subtitle("The background download-count lookup failed."),
         }
     });
@@ -236,7 +239,10 @@ fn populate_project_details(
                             ));
                         }
                     }
-                    Ok(Err(error)) => save_feedback.set_text(&error),
+                    Ok(Err(error)) => save_feedback.set_text(&crate::ui::user_error(
+                        "Could not update saved-project status",
+                        &error,
+                    )),
                     Err(_) => save_feedback.set_text(
                         "The background save operation failed unexpectedly.",
                     ),
@@ -572,10 +578,16 @@ fn populate_project_details(
                             ));
                         } else {
                             timeline_status
-                                .set_text(&format!("Could not load build history: {error}"));
+                                .set_text(&crate::ui::user_error(
+                                    "Could not load build history",
+                                    &error,
+                                ));
                         }
                     } else {
-                        timeline_status.set_text(&crate::ui::user_error("Could not load build history", &error));
+                        timeline_status.set_text(&crate::ui::user_error(
+                            "Could not load build history",
+                            &error,
+                        ));
                     }
                 }
                 Err(_) => {

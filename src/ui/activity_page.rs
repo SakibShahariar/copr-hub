@@ -295,7 +295,12 @@ pub(super) fn build_activity_page(
                                         Ok(Ok(count)) => feedback.set_text(&format!(
                                             "Exported {count} activity event(s) to {path_display}."
                                         )),
-                                        Ok(Err(error)) => feedback.set_text(&crate::ui::user_error("Activity export failed", &error)),
+                                        Ok(Err(error)) => {
+                                            feedback.set_text(&crate::ui::user_error(
+                                                "Activity export failed",
+                                                &error,
+                                            ))
+                                        },
                                         Err(_) => feedback.set_text(
                                             "The background activity export failed unexpectedly.",
                                         ),
@@ -585,7 +590,10 @@ fn refresh_activity(
             }
             Ok(Err(error)) => {
                 show_content(&status, &list, &feedback);
-                feedback.set_text(&crate::ui::user_error("Could not load activity history", &error));
+                feedback.set_text(&crate::ui::user_error(
+                    "Could not load activity history",
+                    &error,
+                ));
                 add_activity_recovery_action(
                     &status,
                     &list,

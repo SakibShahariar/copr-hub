@@ -315,7 +315,12 @@ fn show_repository_toggle_dialog(
                         )
                         .await
                         .err()
-                        .map(|error| crate::ui::user_error("Repository changed, but activity history could not be saved", &error));
+                        .map(|error| {
+                            crate::ui::user_error(
+                                "Repository changed, but activity history could not be saved",
+                                &error,
+                            )
+                        });
                         refresh_repositories_with_notice(
                             &parent,
                             &navigation,
@@ -328,7 +333,10 @@ fn show_repository_toggle_dialog(
                     }
                     Ok(Err(error)) => {
                         action_button.set_sensitive(true);
-                        feedback.set_text(&crate::ui::user_error("Repository operation failed", &error));
+                        feedback.set_text(&crate::ui::user_error(
+                            "Repository operation failed",
+                            &error,
+                        ));
                     }
                     Err(_) => {
                         action_button.set_sensitive(true);
@@ -431,7 +439,12 @@ pub(super) fn confirm_repository_removal(
                         )
                         .await
                         .err()
-                        .map(|error| crate::ui::user_error("Repository changed, but activity history could not be saved", &error));
+                        .map(|error| {
+                            crate::ui::user_error(
+                                "Repository changed, but activity history could not be saved",
+                                &error,
+                            )
+                        });
                         refresh_repositories_with_notice(
                             &parent,
                             &navigation,
@@ -444,7 +457,10 @@ pub(super) fn confirm_repository_removal(
                     }
                     Ok(Err(error)) => {
                         action_button.set_sensitive(true);
-                        feedback.set_text(&crate::ui::user_error("Repository operation failed", &error));
+                        feedback.set_text(&crate::ui::user_error(
+                            "Repository operation failed",
+                            &error,
+                        ));
                     }
                     Err(_) => {
                         action_button.set_sensitive(true);
