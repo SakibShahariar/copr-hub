@@ -209,7 +209,7 @@ fn refresh_repositories_with_notice(
             Ok(Ok(scan)) => {
                 if !scan.unreadable_files.is_empty() {
                     notices.push(format!(
-                        "Skipped {} unreadable repository configuration file(s). Check file permissions and contents.",
+                        "Could not read or enumerate {} repository configuration path(s). Check file permissions and directory access.",
                         scan.unreadable_files.len()
                     ));
                 }

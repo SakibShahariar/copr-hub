@@ -285,6 +285,8 @@ pub fn scan_copr_repositories() -> Result<CoprRepositoryScan, String> {
         }
     }
     repositories.sort_by(|left, right| left.id.cmp(&right.id));
+    unreadable_files.sort();
+    unreadable_files.dedup();
     Ok(CoprRepositoryScan {
         repositories,
         unreadable_files,
