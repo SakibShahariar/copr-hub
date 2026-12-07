@@ -150,7 +150,7 @@ fn populate_project_details(
 
     let homepage = project.homepage.clone();
     if homepage.is_none() {
-        upstream_status.set_text(
+        upstream_status.set_subtitle(
             "Upstream release tracking unavailable: COPR does not provide a project homepage.",
         );
     }
@@ -186,13 +186,13 @@ fn populate_project_details(
             } else {
                 " · cached snapshot"
             };
-            status.set_text(&format!(
+            status.set_subtitle(&format!(
                 "Showing cached build data ({cache_note}{stale_note}) until the live refresh completes."
             ));
         }
         if let Some(release) = snapshot.upstream_release.as_ref() {
             update_release_notes_link(&release_notes, release);
-            upstream_status.set_text(&format!(
+            upstream_status.set_subtitle(&format!(
                 "Cached upstream release: {} ({}) · {} · {}{}",
                 release.version,
                 release.name,
