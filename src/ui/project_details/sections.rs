@@ -26,7 +26,6 @@ pub(super) fn append_project_sections(content: &gtk::Box) -> ProjectSections {
         .wrap(true)
         .build();
     status.add_css_class("dim-label");
-    content.append(&status);
 
     let compatibility_status = gtk::Label::builder()
         .label("Fedora compatibility: waiting for COPR build targets…")
@@ -34,7 +33,6 @@ pub(super) fn append_project_sections(content: &gtk::Box) -> ProjectSections {
         .wrap(true)
         .build();
     compatibility_status.add_css_class("dim-label");
-    content.append(&compatibility_status);
 
     let intelligence = gtk::Label::builder()
         .label("Update intelligence will appear when COPR build data and upstream release metadata are available.")
@@ -42,9 +40,7 @@ pub(super) fn append_project_sections(content: &gtk::Box) -> ProjectSections {
         .wrap(true)
         .selectable(true)
         .build();
-    intelligence.add_css_class("card");
     intelligence.add_css_class("caption");
-    content.append(&intelligence);
 
     let upstream_status = gtk::Label::builder()
         .label("Checking for a latest upstream release when the project homepage points to GitHub or GitLab…")
@@ -53,10 +49,23 @@ pub(super) fn append_project_sections(content: &gtk::Box) -> ProjectSections {
         .selectable(true)
         .build();
     upstream_status.add_css_class("dim-label");
-    content.append(&upstream_status);
+
+    // Keep the four related health signals together instead of scattering
+    // status sentences across the page with competing visual emphasis.
+    let status_panel = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    status_panel.set_margin_top(12);
+    status_panel.set_margin_bottom(12);
+    status_panel.set_margin_start(14);
+    status_panel.set_margin_end(14);
+    status_panel.add_css_class("card");
+    status_panel.append(&status);
+    status_panel.append(&compatibility_status);
+    status_panel.append(&intelligence);
+    status_panel.append(&upstream_status);
+    content.append(&status_panel);
 
     let release_notes = gtk::LinkButton::with_label("https://example.invalid/", "Release notes");
-    release_notes.set_halign(gtk::Align::Center);
+    release_notes.set_halign(gtk::Align::Start);
     release_notes.set_visible(false);
     content.append(&release_notes);
 
@@ -67,13 +76,19 @@ pub(super) fn append_project_sections(content: &gtk::Box) -> ProjectSections {
         "In progress",
     ]);
     package_filter_mode.set_tooltip_text(Some("Show packages by update or build status"));
-    content.append(&package_filter_mode);
+    package_filter_mode.set_size_request(190, -1);
 
     let package_filter = gtk::SearchEntry::builder()
         .placeholder_text("Search packages, versions, targets, or build states")
         .tooltip_text("Filter the loaded package list locally")
+        .hexpand(true)
         .build();
-    content.append(&package_filter);
+
+    let package_controls = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    package_controls.set_hexpand(true);
+    package_controls.append(&package_filter_mode);
+    package_controls.append(&package_filter);
+    content.append(&package_controls);
 
     let packages = gtk::ListBox::new();
     packages.set_selection_mode(gtk::SelectionMode::None);
