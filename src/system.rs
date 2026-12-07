@@ -1579,7 +1579,23 @@ enabled=0
             command
                 .env("HTTP_PROXY", "http://proxy.example:8080")
                 .arg("probe");
-            let output = command.output().unwrap();
+            // A just-renamed executable can still report ETXTBSY on spawn
+            // while the filesystem settles; retry briefly instead of
+            // failing the suite spuriously.
+            let mut attempts = 0;
+            let output = loop {
+                attempts += 1;
+                match command.output() {
+                    Ok(output) => break output,
+                    Err(error)
+                        if error.kind() == std::io::ErrorKind::ExecutableFileBusy
+                            && attempts < 10 =>
+                    {
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                    }
+                    Err(error) => panic!("failed to run {program}: {error}"),
+                }
+            };
 
             assert_eq!(output.status.code(), Some(23), "{program}");
             assert_eq!(

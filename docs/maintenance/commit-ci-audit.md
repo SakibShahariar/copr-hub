@@ -24,10 +24,10 @@ Persistent repository-specific record of commit-level CI checks and red-cross in
 
 - Repository: `SakibShahariar/copr-hub`
 - Default branch: `main`
-- Checkpoint SHA: `7a5516f5ced6af646fd64e0131badb290c0e5551`
+- Checkpoint SHA: `c2d16ad8b8af17febce2af947d8e7420322ba75d`
 - Initialized: 2026-11-02
 - Baseline: latest branch tip queried through combined commit-status endpoint; empty status list recorded as **unavailable**, not green/red. Older history was not retroactively audited during setup.
-- Next session: review commits after `7a5516f5ced6af646fd64e0131badb290c0e5551`, including this ledger-only update.
+- Next session: review commits after `c2d16ad8b8af17febce2af947d8e7420322ba75d`, including the test-hardening commit carrying this ledger update.
 
 ## Initial baseline
 
@@ -727,3 +727,32 @@ The following commits were reviewed individually against their CI runs.
 - `src/ui/project_details.rs`: 945 → 250 lines. Project header/actions, package/build/timeline sections, history loading, and monitor/upstream refresh orchestration now live in focused submodules.
 - `src/ui/saved_page.rs`: 771 → 468 lines. Settings and backup import/export were split into dedicated modules in the preceding extraction.
 - Issue #73 was updated to reflect the completed module split.
+
+## Project Details UI cleanup after 7a5516f5 (2026-12-07)
+
+| Commit SHA | Subject | CI result / workflow run |
+|---|---|---|
+| 361ba65 | docs: record completed project details module refactor | green (#47685017784) |
+| efee77a | docs: correct project details file size in audit | green (#47685112430) |
+| 68f4be9 | ui: compact project details header metadata | green (#47797277985) |
+| f176a4c | ui: group project health and compact package filters | green (#47797313613) |
+| 759f2f3 | fix: wrap project actions to prevent window widening | red (#47798637346) |
+| fba5954 | fix(project-details): use FlowBox insert for action controls | green (#47798980397) |
+| 86b06ce | ui: use native libadwaita project health rows | red (#47799275950) |
+| cd7dc36 | ui: use native libadwaita project health rows | red (#47799285118) |
+| 3fb7ed4 | ui: use native libadwaita project health rows | red (#47799296737) |
+| 33dd04e | ui: use native libadwaita project health rows | red (#47799306468) |
+| a6e6bdd | ui: reduce empty space in build target matrix | red (#47799342973) |
+| 31198b6 | ui: use native libadwaita project metadata rows | red (#47799371660) |
+| 6152663 | ui: simplify project actions into primary and overflow controls | red (#47799426966) |
+| 14fcb7f | ui: simplify build matrix into compact status table | red (#47799477474) |
+| 936b883 | style(project-details): format extracted sections module | red (#47802478543) |
+| e70d895 | fix(project-details): complete ActionRow refactor for status rows | green (#47802749355) |
+| c2d16ad | fix(upstream): treat upcoming GitLab releases as not-yet-stable | green (#47805386791) |
+
+### Red-run diagnosis and follow-up
+
+- 759f2f3 failed the unit-test step; fba5954 passed the full CI workflow.
+- 86b06ce through 14fcb7f each failed the formatting step (`cargo fmt --check`) as successive UI refactors introduced fresh rustfmt differences; 936b883 addressed formatting but failed the unit-test step. e70d895 completed the ActionRow refactor and passed formatting, unit tests, compilation, and Clippy.
+- CodeQL passed for 361ba65 through e70d895. CodeQL for c2d16ad was still running at audit time and remains pending.
+- During this audit, a local full-suite run flaked once spawning the fake dnf/rpm/pkexec executables (`ExecutableFileBusy`); the test passed solo and on rerun, and CI was green. A bounded spawn retry lands with this ledger update.
