@@ -73,79 +73,38 @@ pub(super) fn append_project_header(
     heading.append(&heading_text);
     content.append(&heading);
 
-    // Keep secondary project metadata compact: ActionRows are intentionally
-    // tall and made this header consume the same space as the package content.
-    let details = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-    details.set_hexpand(true);
+    let owner_row = adw::ActionRow::builder()
+        .title("Project owner")
+        .subtitle(&format!("@{}", project.owner))
+        .build();
+    owner_row.add_prefix(&gtk::Image::from_icon_name("avatar-default-symbolic"));
 
-    let owner_card = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-    owner_card.set_hexpand(true);
-    owner_card.set_valign(gtk::Align::Center);
-    owner_card.set_margin_top(10);
-    owner_card.set_margin_bottom(10);
-    owner_card.set_margin_start(12);
-    owner_card.set_margin_end(12);
-    owner_card.add_css_class("card");
-    let owner_icon = gtk::Image::from_icon_name("avatar-default-symbolic");
-    owner_icon.add_css_class("dim-label");
-    owner_card.append(&owner_icon);
-    let owner_text = gtk::Box::new(gtk::Orientation::Vertical, 2);
-    let owner_title = gtk::Label::new(Some("PROJECT OWNER"));
-    owner_title.set_xalign(0.0);
-    owner_title.add_css_class("caption");
-    owner_title.add_css_class("dim-label");
-    let owner_value = gtk::Label::new(Some(&format!("@{}", project.owner)));
-    owner_value.set_xalign(0.0);
-    owner_value.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    owner_value.set_max_width_chars(32);
-    owner_value.add_css_class("heading");
-    owner_text.append(&owner_title);
-    owner_text.append(&owner_value);
-    owner_card.append(&owner_text);
-    details.append(&owner_card);
+    let downloads_row = adw::ActionRow::builder()
+        .title("Package downloads")
+        .subtitle("Checking COPR…")
+        .build();
+    downloads_row.add_prefix(&gtk::Image::from_icon_name("folder-download-symbolic"));
 
-    let downloads_card = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-    downloads_card.set_hexpand(true);
-    downloads_card.set_valign(gtk::Align::Center);
-    downloads_card.set_margin_top(10);
-    downloads_card.set_margin_bottom(10);
-    downloads_card.set_margin_start(12);
-    downloads_card.set_margin_end(12);
-    downloads_card.add_css_class("card");
-    let downloads_icon = gtk::Image::from_icon_name("folder-download-symbolic");
-    downloads_icon.add_css_class("dim-label");
-    downloads_card.append(&downloads_icon);
-    let downloads_text = gtk::Box::new(gtk::Orientation::Vertical, 2);
-    let downloads_title = gtk::Label::new(Some("PACKAGE DOWNLOADS"));
-    downloads_title.set_xalign(0.0);
-    downloads_title.add_css_class("caption");
-    downloads_title.add_css_class("dim-label");
-    let downloads_value = gtk::Label::new(Some("Checking COPR…"));
-    downloads_value.set_xalign(0.0);
-    downloads_value.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    downloads_value.set_max_width_chars(32);
-    downloads_value.add_css_class("heading");
-    downloads_text.append(&downloads_title);
-    downloads_text.append(&downloads_value);
-    downloads_card.append(&downloads_text);
-    details.append(&downloads_card);
+    let details = adw::PreferencesGroup::new();
+    details.add(&owner_row);
+    details.add(&downloads_row);
     content.append(&details);
 
     let download_owner = project.owner.clone();
     let download_project = project.name.clone();
-    let downloads_value = downloads_value.clone();
+    let downloads_row = downloads_row.clone();
     gtk::glib::MainContext::default().spawn_local(async move {
         let result = gtk::gio::spawn_blocking(move || {
             copr::fetch_project_download_count(&download_owner, &download_project)
         })
         .await;
         match result {
-            Ok(Ok(count)) => downloads_value.set_text(&count.to_string()),
-            Ok(Err(error)) => downloads_value.set_text(&crate::ui::user_error(
+            Ok(Ok(count)) => downloads_row.set_subtitle(&count.to_string()),
+            Ok(Err(error)) => downloads_row.set_subtitle(&crate::ui::user_error(
                 "Project download count is unavailable",
                 &error,
             )),
-            Err(_) => downloads_value.set_text("Unavailable"),
+            Err(_) => downloads_row.set_subtitle("Unavailable"),
         }
     });
 
