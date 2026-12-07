@@ -108,17 +108,13 @@ pub(super) fn append_project_header(
         }
     });
 
-    // FlowBox wraps action controls when a project has several long links.
-    // A plain horizontal Box can impose their combined natural width on the
-    // NavigationPage and make the whole application window grow.
-    let project_actions = gtk::FlowBox::new();
-    project_actions.set_selection_mode(gtk::SelectionMode::None);
-    project_actions.set_homogeneous(false);
-    project_actions.set_min_children_per_line(1);
-    project_actions.set_max_children_per_line(4);
-    project_actions.set_row_spacing(6);
-    project_actions.set_column_spacing(8);
-    project_actions.set_hexpand(true);
+    // Keep one clear primary action and move secondary project actions into
+    // a native libadwaita popover. Long homepage labels can no longer stretch
+    // the page or force the window wider.
+    let action_bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    action_bar.set_hexpand(true);
+    action_bar.set_halign(gtk::Align::Start);
+    let mut secondary_actions: Vec<(String, String, gtk::Button)> = Vec::new();
 
     let saved_state = favorites::is_saved(project);
     let (saved, initial_error) = match saved_state {
@@ -130,7 +126,7 @@ pub(super) fn append_project_header(
     } else {
         "Save project"
     });
-    save_button.set_halign(gtk::Align::Center);
+    save_button.set_halign(gtk::Align::Start);
     save_button.add_css_class("suggested-action");
     save_button.set_sensitive(initial_error.is_none());
     let save_feedback = gtk::Label::new(initial_error.as_deref());
@@ -203,15 +199,18 @@ pub(super) fn append_project_header(
             });
         }
     });
-    project_actions.insert(&save_button, -1);
+    action_bar.append(&save_button);
 
     let command_feedback = gtk::Label::new(None);
     command_feedback.add_css_class("dim-label");
     if let Some(copr_url) = copr::copr_project_url(&project.owner, &project.name) {
         let copr_link = gtk::LinkButton::with_label(&copr_url, "Open on COPR");
-        copr_link.add_css_class("flat");
-        copr_link.set_valign(gtk::Align::Center);
-        project_actions.insert(&copr_link, -1);
+        let action: gtk::Button = copr_link.upcast();
+        secondary_actions.push((
+            "Open on COPR".to_string(),
+            "web-browser-symbolic".to_string(),
+            action,
+        ));
 
         let repository_id = format!(
             "copr:copr.fedorainfracloud.org:{}:{}",
@@ -219,8 +218,6 @@ pub(super) fn append_project_header(
         );
         if let Some(command) = system::copr_repository_command(&repository_id, true) {
             let copy_command = gtk::Button::with_label("Copy enable command");
-            copy_command.add_css_class("flat");
-            copy_command.set_valign(gtk::Align::Center);
             copy_command.set_tooltip_text(Some("Copy the equivalent DNF command to the clipboard"));
             copy_command.connect_clicked({
                 let command = command.clone();
@@ -234,15 +231,22 @@ pub(super) fn append_project_header(
                     }
                 }
             });
-            project_actions.insert(&copy_command, -1);
+            secondary_actions.push((
+                "Copy enable command".to_string(),
+                "edit-copy-symbolic".to_string(),
+                copy_command,
+            ));
         }
     }
 
     if let Some(homepage) = project.homepage.as_deref().filter(|url| is_web_url(url)) {
         let link = gtk::LinkButton::with_label(homepage, "Open project homepage");
-        link.add_css_class("flat");
-        link.set_valign(gtk::Align::Center);
-        project_actions.insert(&link, -1);
+        let action: gtk::Button = link.upcast();
+        secondary_actions.push((
+            "Open project homepage".to_string(),
+            "external-link-symbolic".to_string(),
+            action,
+        ));
     }
 
     let refresh = gtk::Button::with_label("Refresh");
@@ -252,7 +256,6 @@ pub(super) fn append_project_header(
         "Refresh build targets, history, and upstream release data",
     ));
     refresh.add_css_class("flat");
-    refresh.set_valign(gtk::Align::Center);
     refresh.connect_clicked({
         let project = project.clone();
         let page = page.downgrade();
@@ -276,13 +279,24 @@ pub(super) fn append_project_header(
             }
         }
     });
-    project_actions.insert(&refresh, -1);
+    secondary_actions.push((
+        "Refresh project data".to_string(),
+        "view-refresh-symbolic".to_string(),
+        refresh.clone(),
+    ));
+
+    let action_refs: Vec<(&str, &str, &gtk::Button)> = secondary_actions
+        .iter()
+        .map(|(label, icon, button)| (label.as_str(), icon.as_str(), button))
+        .collect();
+    let more_actions = build_action_menu(&action_refs, "More project actions");
+    action_bar.append(&more_actions);
 
     let last_checked = gtk::Label::new(Some("Last checked: waiting for the first refresh…"));
     last_checked.set_xalign(0.0);
     last_checked.add_css_class("dim-label");
 
-    content.append(&project_actions);
+    content.append(&action_bar);
     content.append(&save_feedback);
     content.append(&command_feedback);
     content.append(&last_checked);
