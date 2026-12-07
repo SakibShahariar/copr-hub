@@ -1,10 +1,10 @@
 use super::*;
 
 pub(super) struct ProjectSections {
-    pub(super) status: gtk::Label,
-    pub(super) compatibility_status: gtk::Label,
-    pub(super) intelligence: gtk::Label,
-    pub(super) upstream_status: gtk::Label,
+    pub(super) status: adw::ActionRow,
+    pub(super) compatibility_status: adw::ActionRow,
+    pub(super) intelligence: adw::ActionRow,
+    pub(super) upstream_status: adw::ActionRow,
     pub(super) release_notes: gtk::LinkButton,
     pub(super) packages: gtk::ListBox,
     pub(super) matrix: gtk::Grid,
@@ -20,49 +20,43 @@ pub(super) fn append_project_sections(content: &gtk::Box) -> ProjectSections {
     section_title.add_css_class("title-3");
     content.append(&section_title);
 
-    let status = gtk::Label::builder()
-        .label("Loading COPR build information…")
-        .xalign(0.0)
-        .wrap(true)
+    let status = adw::ActionRow::builder()
+        .title("Build health")
+        .subtitle("Loading COPR build information…")
+        .subtitle_lines(2)
         .build();
-    status.add_css_class("dim-label");
+    status.add_prefix(&gtk::Image::from_icon_name("package-x-generic-symbolic"));
 
-    let compatibility_status = gtk::Label::builder()
-        .label("Fedora compatibility: waiting for COPR build targets…")
-        .xalign(0.0)
-        .wrap(true)
+    let compatibility_status = adw::ActionRow::builder()
+        .title("Fedora compatibility")
+        .subtitle("Waiting for COPR build targets…")
+        .subtitle_lines(2)
         .build();
-    compatibility_status.add_css_class("dim-label");
+    compatibility_status.add_prefix(&gtk::Image::from_icon_name("computer-symbolic"));
 
-    let intelligence = gtk::Label::builder()
-        .label("Update intelligence will appear when COPR build data and upstream release metadata are available.")
-        .xalign(0.0)
-        .wrap(true)
-        .selectable(true)
+    let intelligence = adw::ActionRow::builder()
+        .title("Update intelligence")
+        .subtitle("Waiting for build data and upstream release metadata.")
+        .subtitle_lines(2)
         .build();
-    intelligence.add_css_class("caption");
+    intelligence.add_prefix(&gtk::Image::from_icon_name("software-update-available-symbolic"));
 
-    let upstream_status = gtk::Label::builder()
-        .label("Checking for a latest upstream release when the project homepage points to GitHub or GitLab…")
-        .xalign(0.0)
-        .wrap(true)
-        .selectable(true)
+    let upstream_status = adw::ActionRow::builder()
+        .title("Upstream release")
+        .subtitle("Checking project homepage for release information…")
+        .subtitle_lines(2)
         .build();
-    upstream_status.add_css_class("dim-label");
+    upstream_status.add_prefix(&gtk::Image::from_icon_name("globe-symbolic"));
 
-    // Keep the four related health signals together instead of scattering
-    // status sentences across the page with competing visual emphasis.
-    let status_panel = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    status_panel.set_margin_top(12);
-    status_panel.set_margin_bottom(12);
-    status_panel.set_margin_start(14);
-    status_panel.set_margin_end(14);
-    status_panel.add_css_class("card");
-    status_panel.append(&status);
-    status_panel.append(&compatibility_status);
-    status_panel.append(&intelligence);
-    status_panel.append(&upstream_status);
-    content.append(&status_panel);
+    let status_group = adw::PreferencesGroup::builder()
+        .title("Project health")
+        .description("Build and update information reported by COPR and the upstream project.")
+        .build();
+    status_group.add(&status);
+    status_group.add(&compatibility_status);
+    status_group.add(&intelligence);
+    status_group.add(&upstream_status);
+    content.append(&status_group);
 
     let release_notes = gtk::LinkButton::with_label("https://example.invalid/", "Release notes");
     release_notes.set_halign(gtk::Align::Start);
