@@ -181,7 +181,19 @@ struct GitLabRelease {
     tag_name: String,
     name: Option<String>,
     released_at: Option<String>,
+    /// GitLab documents no prerelease boolean; `upcoming_release` (a future
+    /// `released_at`) is the only metadata signal that a release is not yet
+    /// generally available, so it is treated like a prerelease for stable
+    /// comparison purposes. Tag heuristics remain the fallback.
+    upcoming_release: Option<bool>,
     _links: Option<GitLabLinks>,
+}
+
+/// Whether a GitLab release must be excluded from stable-release comparison:
+/// either it is scheduled for the future (`upcoming_release`) or its tag
+/// carries a common prerelease marker.
+fn gitlab_release_is_prerelease(release: &GitLabRelease) -> bool {
+    release.upcoming_release.unwrap_or(false) || is_prerelease_tag(&release.tag_name)
 }
 
 #[derive(Debug, Deserialize)]
@@ -521,6 +533,7 @@ fn fetch_release_opt(
         let release: GitLabRelease = response
             .json()
             .map_err(|error| format!("Could not read GitLab release metadata: {error}"))?;
+        let prerelease = gitlab_release_is_prerelease(&release);
         let url = release._links.and_then(|links| links.self_url);
         return Ok(Some(UpstreamRelease {
             version: release.tag_name.clone(),
@@ -531,7 +544,7 @@ fn fetch_release_opt(
             published_at: release.released_at,
             url,
             stale_cache: false,
-            prerelease: is_prerelease_tag(&release.tag_name),
+            prerelease,
         }));
     }
 
@@ -574,12 +587,27 @@ fn is_prerelease_tag(tag: &str) -> bool {
         .trim_start_matches(['v', 'V'])
         .to_ascii_lowercase();
     [
-        "-alpha", ".alpha", "-beta", ".beta", "-rc", ".rc", "-pre", ".pre", "-preview", ".preview",
-        "-dev", ".dev",
+        "-alpha",
+        ".alpha",
+        "-beta",
+        ".beta",
+        "-rc",
+        ".rc",
+        "-pre",
+        ".pre",
+        "-preview",
+        ".preview",
+        "-dev",
+        ".dev",
+        "-nightly",
+        ".nightly",
+        "-snapshot",
+        ".snapshot",
+        "-canary",
+        ".canary",
     ]
     .iter()
     .any(|marker| normalized.contains(*marker))
-        || normalized.ends_with("-snapshot")
 }
 
 /// Compare a numeric upstream tag with a package version only when the repository
@@ -1169,6 +1197,39 @@ mod tests {
             repository_parts("https://github.com/owner/project/-/tree/main"),
             Some(("github.com".into(), "owner".into(), "project".into(), false))
         );
+    }
+
+    #[test]
+    fn gitlab_upcoming_releases_and_prerelease_tags_are_not_stable() {
+        use super::{gitlab_release_is_prerelease, is_prerelease_tag, GitLabRelease};
+
+        let upcoming: GitLabRelease = serde_json::from_str(
+            r#"{"tag_name":"v2.0.0","name":"Release 2.0","released_at":"2027-01-01T00:00:00Z","upcoming_release":true}"#,
+        )
+        .unwrap();
+        assert!(gitlab_release_is_prerelease(&upcoming));
+
+        let released: GitLabRelease =
+            serde_json::from_str(r#"{"tag_name":"v1.2.3","released_at":"2026-01-01T00:00:00Z"}"#)
+                .unwrap();
+        assert!(!gitlab_release_is_prerelease(&released));
+
+        let beta: GitLabRelease =
+            serde_json::from_str(r#"{"tag_name":"v1.3.0-beta.1","upcoming_release":false}"#)
+                .unwrap();
+        assert!(gitlab_release_is_prerelease(&beta));
+
+        for tag in [
+            "1.0-alpha",
+            "1.0-nightly20260101",
+            "1.0-snapshot2024",
+            "1.0-canary.1",
+        ] {
+            assert!(is_prerelease_tag(tag), "{tag} should be detected");
+        }
+        assert!(is_prerelease_tag("v1.0-nightly"));
+        assert!(is_prerelease_tag("1.0-snapshot20240101"));
+        assert!(!is_prerelease_tag("v1.2.3"));
     }
 
     #[test]
