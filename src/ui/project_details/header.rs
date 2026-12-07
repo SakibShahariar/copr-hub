@@ -96,6 +96,8 @@ pub(super) fn append_project_header(
     owner_title.add_css_class("dim-label");
     let owner_value = gtk::Label::new(Some(&format!("@{}", project.owner)));
     owner_value.set_xalign(0.0);
+    owner_value.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    owner_value.set_max_width_chars(32);
     owner_value.add_css_class("heading");
     owner_text.append(&owner_title);
     owner_text.append(&owner_value);
@@ -120,6 +122,8 @@ pub(super) fn append_project_header(
     downloads_title.add_css_class("dim-label");
     let downloads_value = gtk::Label::new(Some("Checking COPR…"));
     downloads_value.set_xalign(0.0);
+    downloads_value.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    downloads_value.set_max_width_chars(32);
     downloads_value.add_css_class("heading");
     downloads_text.append(&downloads_title);
     downloads_text.append(&downloads_value);
@@ -145,7 +149,16 @@ pub(super) fn append_project_header(
         }
     });
 
-    let project_actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    // FlowBox wraps action controls when a project has several long links.
+    // A plain horizontal Box can impose their combined natural width on the
+    // NavigationPage and make the whole application window grow.
+    let project_actions = gtk::FlowBox::new();
+    project_actions.set_selection_mode(gtk::SelectionMode::None);
+    project_actions.set_homogeneous(false);
+    project_actions.set_min_children_per_line(1);
+    project_actions.set_max_children_per_line(4);
+    project_actions.set_row_spacing(6);
+    project_actions.set_column_spacing(8);
     project_actions.set_hexpand(true);
 
     let saved_state = favorites::is_saved(project);
