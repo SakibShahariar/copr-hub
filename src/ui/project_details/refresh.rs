@@ -137,7 +137,10 @@ pub(super) fn load_project_monitor(context: MonitorRefreshContext) {
                 status.set_subtitle("Build data is up to date.");
             }
             if let Some(note) = cache_note {
-                status.set_subtitle(&format!("{} · {note}", status.subtitle()));
+                status.set_subtitle(&format!(
+                    "{} · {note}",
+                    status.subtitle().as_deref().unwrap_or("")
+                ));
             }
         }
         refresh_in_flight.set(false);

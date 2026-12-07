@@ -75,7 +75,7 @@ pub(super) fn append_project_header(
 
     let owner_row = adw::ActionRow::builder()
         .title("Project owner")
-        .subtitle(&format!("@{}", project.owner))
+        .subtitle(esc(&format!("@{}", project.owner)))
         .build();
     owner_row.add_prefix(&gtk::Image::from_icon_name("avatar-default-symbolic"));
 

@@ -75,7 +75,7 @@ pub(super) fn render_build_history(
     }
 }
 
-fn update_fedora_compatibility_status(label: &gtk::Label, monitor: &copr::ProjectMonitor) {
+fn update_fedora_compatibility_status(label: &adw::ActionRow, monitor: &copr::ProjectMonitor) {
     match system::current_fedora_release() {
         Some(release) => match copr::fedora_compatibility(monitor, Some(release)) {
             copr::FedoraCompatibility::Compatible => label.set_subtitle(&format!(
@@ -101,7 +101,7 @@ pub(super) fn render_project_monitor(
     parent: &adw::NavigationPage,
     list: &gtk::ListBox,
     status: (&adw::ActionRow, &adw::ActionRow),
-    intelligence: &gtk::Label,
+    intelligence: &adw::ActionRow,
     matrix: &gtk::Grid,
     response: Result<copr::ProjectMonitor, String>,
     upstream_context: Option<(&upstream::UpstreamRelease, &str)>,
@@ -460,11 +460,29 @@ fn show_build_targets(
     dialog.present(Some(parent));
 }
 
-pub(crate) fn confirm_package_operation<F: Fn() + Clone + 'static>(
+/// Destination for package-operation progress messages: a label on the
+/// Installed page, or the status row subtitle on the project details page.
+pub(crate) trait OperationFeedback: Clone + 'static {
+    fn show(&self, text: &str);
+}
+
+impl OperationFeedback for gtk::Label {
+    fn show(&self, text: &str) {
+        self.set_text(text);
+    }
+}
+
+impl OperationFeedback for adw::ActionRow {
+    fn show(&self, text: &str) {
+        self.set_subtitle(text);
+    }
+}
+
+pub(crate) fn confirm_package_operation<F: Fn() + Clone + 'static, Feedback: OperationFeedback>(
     parent: &impl IsA<gtk::Widget>,
     package_name: String,
     install: bool,
-    feedback: gtk::Label,
+    feedback: Feedback,
     action_button: &gtk::Button,
     on_success: F,
 ) {
@@ -521,7 +539,7 @@ pub(crate) fn confirm_package_operation<F: Fn() + Clone + 'static>(
             move |dialog, _response| {
                 dialog.set_can_close(false);
                 cancel_button.set_visible(true);
-                feedback.set_text(&format!(
+                feedback.show(&format!(
                     "Waiting for DNF to {action_lower} {package_name}…"
                 ));
                 let package_name = package_name.clone();
@@ -555,8 +573,8 @@ pub(crate) fn confirm_package_operation<F: Fn() + Clone + 'static>(
                             )
                             .await
                             {
-                                Ok(()) => feedback.set_text(&format!("Package {action_past} successfully.")),
-                                Err(error) => feedback.set_text(&crate::ui::user_error(
+                                Ok(()) => feedback.show(&format!("Package {action_past} successfully.")),
+                                Err(error) => feedback.show(&crate::ui::user_error(
                                     &format!("Package {action_past} successfully, but activity history could not be saved"),
                                     &error,
                                 )),
@@ -565,7 +583,7 @@ pub(crate) fn confirm_package_operation<F: Fn() + Clone + 'static>(
                         }
                         Ok(Err(error)) => {
                             if !install && error.contains(system::METADATA_REFRESH_HINT) {
-                                feedback.set_text(&error);
+                                feedback.show(&error);
                                 let retry_dialog = adw::AlertDialog::builder()
                                     .heading("Refresh DNF metadata?")
                                     .body("Removal needs newer repository metadata from the local DNF cache. Refresh it now and try the removal again?")
@@ -592,7 +610,7 @@ pub(crate) fn confirm_package_operation<F: Fn() + Clone + 'static>(
                                     let operation_name = operation_name.clone();
                                     move |dialog, _response| {
                                         dialog.close();
-                                        feedback.set_text("Refreshing DNF metadata…");
+                                        feedback.show("Refreshing DNF metadata…");
                                         let parent_widget = parent_widget.clone();
                                         let feedback = feedback.clone();
                                         let action_button = action_button.clone();
@@ -611,7 +629,7 @@ pub(crate) fn confirm_package_operation<F: Fn() + Clone + 'static>(
                                                     .await;
                                                 match refresh_result {
                                                     Ok(Ok(())) => {
-                                                        feedback.set_text(
+                                                        feedback.show(
                                                             "DNF metadata refreshed. Confirm the removal again.",
                                                         );
                                                         confirm_package_operation(
@@ -625,11 +643,11 @@ pub(crate) fn confirm_package_operation<F: Fn() + Clone + 'static>(
                                                     }
                                                     Ok(Err(error)) => {
                                                         action_button.set_sensitive(true);
-                                                        feedback.set_text(&error);
+                                                        feedback.show(&error);
                                                     }
                                                     Err(_) => {
                                                         action_button.set_sensitive(true);
-                                                        feedback.set_text(
+                                                        feedback.show(
                                                             "The background metadata refresh failed unexpectedly.",
                                                         );
                                                     }
@@ -640,12 +658,12 @@ pub(crate) fn confirm_package_operation<F: Fn() + Clone + 'static>(
                                 retry_dialog.present(Some(&parent_widget));
                             } else {
                                 action_button.set_sensitive(true);
-                                feedback.set_text(&error);
+                                feedback.show(&error);
                             }
                         }
                         Err(_) => {
                             action_button.set_sensitive(true);
-                            feedback.set_text("The background package operation failed unexpectedly.");
+                            feedback.show("The background package operation failed unexpectedly.");
                         }
                     }
                 });
