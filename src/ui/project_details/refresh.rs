@@ -5,9 +5,9 @@ pub(super) struct MonitorRefreshContext {
     pub(super) name: String,
     pub(super) parent: adw::NavigationPage,
     pub(super) packages: gtk::ListBox,
-    pub(super) status: gtk::Label,
-    pub(super) compatibility_status: gtk::Label,
-    pub(super) intelligence: gtk::Label,
+    pub(super) status: adw::ActionRow,
+    pub(super) compatibility_status: adw::ActionRow,
+    pub(super) intelligence: adw::ActionRow,
     pub(super) homepage: Option<String>,
     pub(super) matrix: gtk::Grid,
     pub(super) last_checked: gtk::Label,
@@ -134,10 +134,10 @@ pub(super) fn load_project_monitor(context: MonitorRefreshContext) {
             } else if cache_note.is_none() {
                 // The cached rows already match the live data; clear the
                 // temporary "until the live refresh completes" notice.
-                status.set_text("Build data is up to date.");
+                status.set_subtitle("Build data is up to date.");
             }
             if let Some(note) = cache_note {
-                status.set_text(&format!("{} · {note}", status.text()));
+                status.set_subtitle(&format!("{} · {note}", status.subtitle()));
             }
         }
         refresh_in_flight.set(false);
@@ -147,15 +147,15 @@ pub(super) fn load_project_monitor(context: MonitorRefreshContext) {
 
 pub(super) struct UpstreamRefreshContext {
     pub(super) homepage: Option<String>,
-    pub(super) upstream_status: gtk::Label,
+    pub(super) upstream_status: adw::ActionRow,
     pub(super) release_notes: gtk::LinkButton,
     pub(super) monitor_state: Rc<RefCell<Option<Result<copr::ProjectMonitor, String>>>>,
     pub(super) release_state: Rc<RefCell<Option<upstream::UpstreamRelease>>>,
     pub(super) parent: adw::NavigationPage,
     pub(super) packages: gtk::ListBox,
-    pub(super) status: gtk::Label,
-    pub(super) compatibility_status: gtk::Label,
-    pub(super) intelligence: gtk::Label,
+    pub(super) status: adw::ActionRow,
+    pub(super) compatibility_status: adw::ActionRow,
+    pub(super) intelligence: adw::ActionRow,
     pub(super) matrix: gtk::Grid,
     pub(super) last_checked: gtk::Label,
     pub(super) project_data: copr::CoprProject,
@@ -219,7 +219,7 @@ pub(super) fn load_upstream_release(context: UpstreamRefreshContext) {
                     snapshot_state.refresh(&project_data);
                     }
                     update_release_notes_link(&release_notes, &release);
-                    upstream_status.set_text(&format!(
+                    upstream_status.set_subtitle(&format!(
                         "Latest stable GitHub/GitLab release: {} ({}) · {}{}{}{}",
                         release.version,
                         release.name,
@@ -238,7 +238,7 @@ pub(super) fn load_upstream_release(context: UpstreamRefreshContext) {
                     release_notes.set_visible(false);
                     let _ = snapshots::save_release(&project_data, None);
                     snapshot_state.refresh(&project_data);
-                    upstream_status.set_text(
+                    upstream_status.set_subtitle(
                         "No stable upstream release metadata is available for this project homepage.",
                     );
                     None
@@ -249,7 +249,7 @@ pub(super) fn load_upstream_release(context: UpstreamRefreshContext) {
                             update_release_notes_link(&release_notes, &release);
                             let refresh_error =
                                 crate::ui::user_error("Could not refresh upstream releases", &error);
-                            upstream_status.set_text(&format!(
+                            upstream_status.set_subtitle(&format!(
                                 "{refresh_error} · showing cached {} · {}{}",
                                 release.version,
                                 snapshots::cache_age_label(snapshot.upstream_fetched_at_unix),
@@ -261,14 +261,14 @@ pub(super) fn load_upstream_release(context: UpstreamRefreshContext) {
                             ));
                             Some(release)
                         } else {
-                            upstream_status.set_text(&crate::ui::user_error(
+                            upstream_status.set_subtitle(&crate::ui::user_error(
                                 "Could not check upstream releases",
                                 &error,
                             ));
                             None
                         }
                     } else {
-                        upstream_status.set_text(&crate::ui::user_error(
+                        upstream_status.set_subtitle(&crate::ui::user_error(
                                 "Could not check upstream releases",
                                 &error,
                             ));
@@ -279,7 +279,7 @@ pub(super) fn load_upstream_release(context: UpstreamRefreshContext) {
                     if let Some(snapshot) = snapshot_state.get() {
                         if let Some(release) = snapshot.upstream_release {
                             update_release_notes_link(&release_notes, &release);
-                            upstream_status.set_text(&format!(
+                            upstream_status.set_subtitle(&format!(
                                 "Live upstream lookup failed · showing cached {} · {}{}",
                                 release.version,
                                 snapshots::cache_age_label(snapshot.upstream_fetched_at_unix),
@@ -291,11 +291,11 @@ pub(super) fn load_upstream_release(context: UpstreamRefreshContext) {
                             ));
                             Some(release)
                         } else {
-                            upstream_status.set_text("The background upstream release lookup failed unexpectedly.");
+                            upstream_status.set_subtitle("The background upstream release lookup failed unexpectedly.");
                             None
                         }
                     } else {
-                        upstream_status.set_text("The background upstream release lookup failed unexpectedly.");
+                        upstream_status.set_subtitle("The background upstream release lookup failed unexpectedly.");
                         None
                     }
                 }
