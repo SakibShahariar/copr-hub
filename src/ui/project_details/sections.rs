@@ -130,8 +130,8 @@ pub(super) fn append_project_sections(content: &gtk::Box) -> ProjectSections {
         .build();
     let matrix_scroll = gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Automatic)
-        .vscrollbar_policy(gtk::PolicyType::Automatic)
-        .height_request(240)
+        .vscrollbar_policy(gtk::PolicyType::Never)
+        .height_request(150)
         .child(&matrix)
         .build();
     matrix_scroll.add_css_class("card");
