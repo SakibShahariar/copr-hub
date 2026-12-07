@@ -375,10 +375,16 @@ fn render_build_target_matrix(matrix: &gtk::Grid, packages: &[copr::MonitoredPac
             };
             let cell = gtk::Label::builder()
                 .label(&label)
+                .xalign(0.0)
+                .yalign(0.5)
                 .wrap(true)
                 .selectable(true)
                 .build();
-            cell.add_css_class("card");
+            cell.set_margin_top(4);
+            cell.set_margin_bottom(4);
+            cell.set_margin_start(6);
+            cell.set_margin_end(6);
+            cell.add_css_class("caption");
             cell.add_css_class(class);
             matrix.attach(&cell, column as i32 + 1, row, 1, 1);
         }
