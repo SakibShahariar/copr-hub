@@ -244,7 +244,7 @@ pub(super) fn append_project_header(
             });
         }
     });
-    project_actions.append(&save_button);
+    project_actions.insert(&save_button, -1);
 
     let command_feedback = gtk::Label::new(None);
     command_feedback.add_css_class("dim-label");
@@ -252,7 +252,7 @@ pub(super) fn append_project_header(
         let copr_link = gtk::LinkButton::with_label(&copr_url, "Open on COPR");
         copr_link.add_css_class("flat");
         copr_link.set_valign(gtk::Align::Center);
-        project_actions.append(&copr_link);
+        project_actions.insert(&copr_link, -1);
 
         let repository_id = format!(
             "copr:copr.fedorainfracloud.org:{}:{}",
@@ -275,7 +275,7 @@ pub(super) fn append_project_header(
                     }
                 }
             });
-            project_actions.append(&copy_command);
+            project_actions.insert(&copy_command, -1);
         }
     }
 
@@ -283,7 +283,7 @@ pub(super) fn append_project_header(
         let link = gtk::LinkButton::with_label(homepage, "Open project homepage");
         link.add_css_class("flat");
         link.set_valign(gtk::Align::Center);
-        project_actions.append(&link);
+        project_actions.insert(&link, -1);
     }
 
     let refresh = gtk::Button::with_label("Refresh");
@@ -317,7 +317,7 @@ pub(super) fn append_project_header(
             }
         }
     });
-    project_actions.append(&refresh);
+    project_actions.insert(&refresh, -1);
 
     let last_checked = gtk::Label::new(Some("Last checked: waiting for the first refresh…"));
     last_checked.set_xalign(0.0);
