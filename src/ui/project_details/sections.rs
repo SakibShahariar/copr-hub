@@ -48,7 +48,7 @@ pub(super) fn append_project_sections(content: &gtk::Box) -> ProjectSections {
         .subtitle("Checking project homepage for release information…")
         .subtitle_lines(2)
         .build();
-    upstream_status.add_prefix(&gtk::Image::from_icon_name("globe-symbolic"));
+    upstream_status.add_prefix(&gtk::Image::from_icon_name("web-browser-symbolic"));
 
     let status_group = adw::PreferencesGroup::builder()
         .title("Project health")

@@ -244,7 +244,7 @@ pub(super) fn append_project_header(
         let action: gtk::Button = link.upcast();
         secondary_actions.push((
             "Open project homepage".to_string(),
-            "external-link-symbolic".to_string(),
+            "web-browser-symbolic".to_string(),
             action,
         ));
     }
