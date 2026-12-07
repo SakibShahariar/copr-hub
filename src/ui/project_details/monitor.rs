@@ -78,20 +78,20 @@ pub(super) fn render_build_history(
 fn update_fedora_compatibility_status(label: &gtk::Label, monitor: &copr::ProjectMonitor) {
     match system::current_fedora_release() {
         Some(release) => match copr::fedora_compatibility(monitor, Some(release)) {
-            copr::FedoraCompatibility::Compatible => label.set_text(&format!(
+            copr::FedoraCompatibility::Compatible => label.set_subtitle(&format!(
                 "Fedora compatibility: compatible · COPR reports Fedora {release} build targets for this architecture."
             )),
-            copr::FedoraCompatibility::PartiallyCompatible => label.set_text(&format!(
+            copr::FedoraCompatibility::PartiallyCompatible => label.set_subtitle(&format!(
                 "Fedora compatibility: partial · COPR reports Fedora {release} targets for this architecture for some packages, but not all."
             )),
-            copr::FedoraCompatibility::Incompatible => label.set_text(&format!(
+            copr::FedoraCompatibility::Incompatible => label.set_subtitle(&format!(
                 "Fedora compatibility: not compatible · no Fedora {release} build targets were reported."
             )),
-            copr::FedoraCompatibility::Unknown => label.set_text(
+            copr::FedoraCompatibility::Unknown => label.set_subtitle(
                 "Fedora compatibility: unknown · this project has no reported build-target data.",
             ),
         },
-        None => label.set_text(
+        None => label.set_subtitle(
             "Fedora compatibility: unknown · the current Fedora release could not be detected.",
         ),
     }
@@ -100,7 +100,7 @@ fn update_fedora_compatibility_status(label: &gtk::Label, monitor: &copr::Projec
 pub(super) fn render_project_monitor(
     parent: &adw::NavigationPage,
     list: &gtk::ListBox,
-    status: (&gtk::Label, &gtk::Label),
+    status: (&adw::ActionRow, &adw::ActionRow),
     intelligence: &gtk::Label,
     matrix: &gtk::Grid,
     response: Result<copr::ProjectMonitor, String>,
@@ -112,7 +112,7 @@ pub(super) fn render_project_monitor(
     match &response {
         Ok(monitor) => update_fedora_compatibility_status(compatibility_status, monitor),
         Err(_) => compatibility_status
-            .set_text("Fedora compatibility: unknown · COPR build-target data is unavailable."),
+            .set_subtitle("Fedora compatibility: unknown · COPR build-target data is unavailable."),
     }
     clear_list_box(list);
     while let Some(child) = matrix.first_child() {
@@ -126,7 +126,7 @@ pub(super) fn render_project_monitor(
             ));
             empty.set_xalign(0.0);
             matrix.attach(&empty, 0, 0, 1, 1);
-            status.set_text("COPR did not report any packages for this project.");
+            status.set_subtitle("COPR did not report any packages for this project.");
         }
         Ok(monitor) => {
             let target_count = monitor
@@ -142,7 +142,7 @@ pub(super) fn render_project_monitor(
             );
             render_build_target_matrix(matrix, &monitor.packages);
             let target_health = copr::build_target_health_summary(&monitor.packages);
-            intelligence.set_text(&update_intelligence_summary(
+            intelligence.set_subtitle(&update_intelligence_summary(
                 &monitor.packages,
                 homepage,
                 upstream_release,
@@ -151,7 +151,7 @@ pub(super) fn render_project_monitor(
                     .map(|date| date.to_unix())
                     .unwrap_or(0),
             ));
-            status.set_text(&format!(
+            status.set_subtitle(&format!(
                 "{} packages · {} package build-target entries. {} Build health by target: {}. Build status is informational, not a security assessment.",
                 monitor.packages.len(),
                 target_count,
@@ -302,7 +302,7 @@ pub(super) fn render_project_monitor(
             }
         }
         Err(error) => {
-            status.set_text(&crate::ui::user_error(
+            status.set_subtitle(&crate::ui::user_error(
                 "Could not load project build information",
                 &error,
             ));
