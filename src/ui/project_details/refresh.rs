@@ -7,7 +7,7 @@ pub(super) struct MonitorRefreshContext {
     pub(super) packages: gtk::ListBox,
     pub(super) status: adw::ActionRow,
     pub(super) compatibility_status: adw::ActionRow,
-    pub(super) intelligence: adw::ActionRow,
+    pub(super) upstream_status: adw::ActionRow,
     pub(super) homepage: Option<String>,
     pub(super) matrix: gtk::Grid,
     pub(super) last_checked: gtk::Label,
@@ -28,7 +28,7 @@ pub(super) fn load_project_monitor(context: MonitorRefreshContext) {
         packages,
         status,
         compatibility_status,
-        intelligence,
+        upstream_status,
         homepage,
         matrix,
         last_checked,
@@ -46,7 +46,7 @@ pub(super) fn load_project_monitor(context: MonitorRefreshContext) {
     let packages = packages.clone();
     let status = status.clone();
     let compatibility_status = compatibility_status.clone();
-    let intelligence = intelligence.clone();
+    let upstream_status = upstream_status.clone();
     let homepage = homepage.clone();
     let matrix = matrix.clone();
     let last_checked = last_checked.clone();
@@ -126,7 +126,7 @@ pub(super) fn load_project_monitor(context: MonitorRefreshContext) {
                     &parent,
                     &packages,
                     (&status, &compatibility_status),
-                    &intelligence,
+                    &upstream_status,
                     &matrix,
                     response,
                     release.as_ref().zip(homepage.as_deref()),
@@ -158,7 +158,6 @@ pub(super) struct UpstreamRefreshContext {
     pub(super) packages: gtk::ListBox,
     pub(super) status: adw::ActionRow,
     pub(super) compatibility_status: adw::ActionRow,
-    pub(super) intelligence: adw::ActionRow,
     pub(super) matrix: gtk::Grid,
     pub(super) last_checked: gtk::Label,
     pub(super) project_data: copr::CoprProject,
@@ -176,7 +175,6 @@ pub(super) fn load_upstream_release(context: UpstreamRefreshContext) {
         packages,
         status,
         compatibility_status,
-        intelligence,
         matrix,
         last_checked,
         project_data,
@@ -191,7 +189,7 @@ pub(super) fn load_upstream_release(context: UpstreamRefreshContext) {
         let packages = packages.clone();
         let status = status.clone();
         let compatibility_status = compatibility_status.clone();
-        let intelligence = intelligence.clone();
+
         let homepage_for_comparison = Some(homepage.clone());
         let matrix = matrix.clone();
         let last_checked = last_checked.clone();
@@ -325,7 +323,7 @@ pub(super) fn load_upstream_release(context: UpstreamRefreshContext) {
                         &parent,
                         &packages,
                         (&status, &compatibility_status),
-                        &intelligence,
+                        &upstream_status,
                         &matrix,
                         response,
                         release.as_ref().zip(homepage_for_comparison.as_deref()),

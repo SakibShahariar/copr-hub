@@ -101,7 +101,7 @@ pub(super) fn render_project_monitor(
     parent: &adw::NavigationPage,
     list: &gtk::ListBox,
     status: (&adw::ActionRow, &adw::ActionRow),
-    intelligence: &adw::ActionRow,
+    upstream_status: &adw::ActionRow,
     matrix: &gtk::Grid,
     response: Result<copr::ProjectMonitor, String>,
     upstream_context: Option<(&upstream::UpstreamRelease, &str)>,
@@ -142,15 +142,19 @@ pub(super) fn render_project_monitor(
             );
             render_build_target_matrix(matrix, &monitor.packages);
             let target_health = copr::build_target_health_summary(&monitor.packages);
-            intelligence.set_subtitle(&update_intelligence_summary(
-                &monitor.packages,
-                homepage,
-                upstream_release,
-                monitor.latest_build.as_ref(),
-                gtk::glib::DateTime::now_local()
-                    .map(|date| date.to_unix())
-                    .unwrap_or(0),
-            ));
+            let newer = newer_matched_package_count(&monitor.packages, homepage, upstream_release);
+            if newer > 0 {
+                if let Some(current) = upstream_status.subtitle().as_deref() {
+                    if !current.is_empty()
+                        && !current.starts_with("Checking")
+                        && !current.contains("package(s) with a newer upstream release")
+                    {
+                        upstream_status.set_subtitle(&format!(
+                            "{current} · {newer} package(s) with a newer upstream release"
+                        ));
+                    }
+                }
+            }
             status.set_subtitle(&format!(
                 "{} packages · {} package build-target entries. {} Build health by target: {}. Build status is informational, not a security assessment.",
                 monitor.packages.len(),

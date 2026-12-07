@@ -3,7 +3,6 @@ use super::*;
 pub(super) struct ProjectSections {
     pub(super) status: adw::ActionRow,
     pub(super) compatibility_status: adw::ActionRow,
-    pub(super) intelligence: adw::ActionRow,
     pub(super) upstream_status: adw::ActionRow,
     pub(super) release_notes: gtk::LinkButton,
     pub(super) packages: gtk::ListBox,
@@ -34,15 +33,6 @@ pub(super) fn append_project_sections(content: &gtk::Box) -> ProjectSections {
         .build();
     compatibility_status.add_prefix(&gtk::Image::from_icon_name("computer-symbolic"));
 
-    let intelligence = adw::ActionRow::builder()
-        .title("Update intelligence")
-        .subtitle("Waiting for build data and upstream release metadata.")
-        .subtitle_lines(2)
-        .build();
-    intelligence.add_prefix(&gtk::Image::from_icon_name(
-        "software-update-available-symbolic",
-    ));
-
     let upstream_status = adw::ActionRow::builder()
         .title("Upstream release")
         .subtitle("Checking project homepage for release information…")
@@ -56,7 +46,6 @@ pub(super) fn append_project_sections(content: &gtk::Box) -> ProjectSections {
         .build();
     status_group.add(&status);
     status_group.add(&compatibility_status);
-    status_group.add(&intelligence);
     status_group.add(&upstream_status);
     content.append(&status_group);
 
@@ -162,7 +151,6 @@ pub(super) fn append_project_sections(content: &gtk::Box) -> ProjectSections {
     ProjectSections {
         status,
         compatibility_status,
-        intelligence,
         upstream_status,
         release_notes,
         packages,

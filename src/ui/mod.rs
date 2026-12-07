@@ -628,7 +628,7 @@ fn clear_list_box(list: &gtk::ListBox) {
 mod url_tests {
     use super::{
         manual_monitor_summary,
-        project_details::{is_web_url, package_matches_filter, update_intelligence_summary},
+        project_details::{is_web_url, newer_matched_package_count, package_matches_filter},
         scheduled_backup_failure_summary, user_error,
     };
     use crate::{copr, upstream};
@@ -674,11 +674,13 @@ mod url_tests {
     }
 
     #[test]
-    fn update_intelligence_counts_newer_packages_and_build_failures() {
+    fn newer_package_counter_only_counts_matched_newer_packages() {
         let packages: Vec<copr::MonitoredPackage> = serde_json::from_str(
             r#"[{"name":"tool","chroots":{
                 "fedora-44-x86_64":{"state":"failed","pkg_version":"1.2.0-1.fc44"},
                 "fedora-43-x86_64":{"state":"running","pkg_version":"1.2.0-1.fc43"}
+            }},{"name":"other","chroots":{
+                "fedora-44-x86_64":{"state":"succeeded","pkg_version":"0.1.0-1.fc44"}
             }}]"#,
         )
         .unwrap();
@@ -690,83 +692,49 @@ mod url_tests {
             stale_cache: false,
             prerelease: false,
         };
-        let summary = update_intelligence_summary(
-            &packages,
-            Some("https://github.com/demo/tool"),
-            Some(&release),
-            None,
-            1_800_000_000,
+        assert_eq!(
+            newer_matched_package_count(
+                &packages,
+                Some("https://github.com/demo/tool"),
+                Some(&release)
+            ),
+            1
         );
-
-        assert!(summary.contains("1 package(s) with a newer matched upstream release"));
-        assert!(summary.contains("1 failed build target(s)"));
-        assert!(summary.contains("1 in-progress target(s)"));
-    }
-
-    #[test]
-    fn update_intelligence_warns_when_release_comparison_uses_cached_metadata() {
-        let release = upstream::UpstreamRelease {
-            version: "1.3.0".into(),
-            name: "Tool 1.3.0".into(),
-            published_at: Some("2026-09-01T00:00:00Z".into()),
-            url: None,
-            stale_cache: true,
-            prerelease: false,
+        // No homepage/release context: nothing is counted.
+        assert_eq!(
+            newer_matched_package_count(&packages, None, Some(&release)),
+            0
+        );
+        assert_eq!(
+            newer_matched_package_count(&packages, Some("https://github.com/demo/tool"), None),
+            0
+        );
+        // Prerelease tags are excluded from stable comparison.
+        let prerelease = upstream::UpstreamRelease {
+            prerelease: true,
+            ..release.clone()
         };
-        let summary = update_intelligence_summary(
-            &[],
-            Some("https://github.com/demo/tool"),
-            Some(&release),
-            None,
-            1_800_000_000,
+        assert_eq!(
+            newer_matched_package_count(
+                &packages,
+                Some("https://github.com/demo/tool"),
+                Some(&prerelease)
+            ),
+            0
         );
-
-        assert!(summary.contains("cached metadata; may be out of date"));
-    }
-
-    #[test]
-    fn update_intelligence_does_not_guess_when_release_data_is_missing() {
-        let summary = update_intelligence_summary(&[], None, None, None, 1_800_000_000);
-        assert!(summary.contains("upstream update comparison unavailable"));
-        assert!(summary.contains("no project homepage was provided"));
-        assert!(summary.contains("0 failed build target(s)"));
-    }
-
-    #[test]
-    fn update_intelligence_explains_unmatched_and_unsupported_versions() {
-        let release = upstream::UpstreamRelease {
-            version: "1.3.0".into(),
-            name: "Tool 1.3.0".into(),
-            published_at: None,
-            url: None,
-            stale_cache: false,
-            prerelease: false,
-        };
-        let unmatched: Vec<copr::MonitoredPackage> = serde_json::from_str(
-            r#"[{"name":"other","chroots":{"fedora-44-x86_64":{"state":"succeeded","pkg_version":"1.2.0-1"}}}]"#,
-        )
-        .unwrap();
-        let summary = update_intelligence_summary(
-            &unmatched,
-            Some("https://github.com/demo/tool"),
-            Some(&release),
-            None,
-            1_800_000_000,
-        );
-        assert!(summary.contains("no package names matched the upstream repository"));
-
-        let unsupported: Vec<copr::MonitoredPackage> = serde_json::from_str(
+        // Epoch-prefixed package versions stay unsupported.
+        let epoch_packages: Vec<copr::MonitoredPackage> = serde_json::from_str(
             r#"[{"name":"tool","chroots":{"fedora-44-x86_64":{"state":"succeeded","pkg_version":"1:1.2.0-1"}}}]"#,
         )
         .unwrap();
-        let summary = update_intelligence_summary(
-            &unsupported,
-            Some("https://github.com/demo/tool"),
-            Some(&release),
-            None,
-            1_800_000_000,
+        assert_eq!(
+            newer_matched_package_count(
+                &epoch_packages,
+                Some("https://github.com/demo/tool"),
+                Some(&release)
+            ),
+            0
         );
-        assert!(summary.contains("matched package versions are not in a supported numeric format"));
     }
 
     #[test]

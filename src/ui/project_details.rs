@@ -11,7 +11,7 @@ pub(super) use monitor::confirm_package_operation;
 use monitor::{render_build_history, render_project_monitor};
 
 use logic::{format_build_timestamp, update_release_notes_link};
-pub(super) use logic::{is_web_url, package_matches_filter, update_intelligence_summary};
+pub(super) use logic::{is_web_url, newer_matched_package_count, package_matches_filter};
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -87,7 +87,6 @@ fn populate_project_details(
     let sections = sections::append_project_sections(&content);
     let status = sections.status;
     let compatibility_status = sections.compatibility_status;
-    let intelligence = sections.intelligence;
     let upstream_status = sections.upstream_status;
     let release_notes = sections.release_notes;
     let packages = sections.packages;
@@ -172,7 +171,7 @@ fn populate_project_details(
                 page,
                 &packages,
                 (&status, &compatibility_status),
-                &intelligence,
+                &upstream_status,
                 &matrix,
                 Ok(monitor),
                 release_state
@@ -207,6 +206,23 @@ fn populate_project_details(
                     " · cached"
                 }
             ));
+
+            let newer = newer_matched_package_count(
+                snapshot
+                    .monitor
+                    .as_ref()
+                    .map(|monitor| monitor.packages.as_slice())
+                    .unwrap_or(&[]),
+                homepage_for_comparison.as_deref(),
+                Some(release),
+            );
+            if newer > 0 {
+                if let Some(current) = upstream_status.subtitle().as_deref() {
+                    upstream_status.set_subtitle(&format!(
+                        "{current} · {newer} package(s) with a newer upstream release"
+                    ));
+                }
+            }
         }
     }
 
@@ -217,7 +233,7 @@ fn populate_project_details(
         packages: packages.clone(),
         status: status.clone(),
         compatibility_status: compatibility_status.clone(),
-        intelligence: intelligence.clone(),
+        upstream_status: upstream_status.clone(),
         homepage: homepage_for_comparison.clone(),
         matrix: matrix.clone(),
         last_checked: last_checked.clone(),
@@ -240,7 +256,6 @@ fn populate_project_details(
         packages: packages.clone(),
         status: status.clone(),
         compatibility_status: compatibility_status.clone(),
-        intelligence: intelligence.clone(),
         matrix: matrix.clone(),
         last_checked: last_checked.clone(),
         project_data: project_for_snapshot,
