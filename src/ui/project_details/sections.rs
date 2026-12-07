@@ -39,7 +39,9 @@ pub(super) fn append_project_sections(content: &gtk::Box) -> ProjectSections {
         .subtitle("Waiting for build data and upstream release metadata.")
         .subtitle_lines(2)
         .build();
-    intelligence.add_prefix(&gtk::Image::from_icon_name("software-update-available-symbolic"));
+    intelligence.add_prefix(&gtk::Image::from_icon_name(
+        "software-update-available-symbolic",
+    ));
 
     let upstream_status = adw::ActionRow::builder()
         .title("Upstream release")
